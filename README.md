@@ -1,6 +1,6 @@
 # UNOTE
 
-A library for academic notes: search, preview, download, review and upload study material, with moderation and an admin dashboard. It also has **quick pads**, shared pages of text at any address (`/pad/study-group`).
+A library for academic notes: search, preview, download, review and upload study material, with moderation and an admin dashboard. It also has **SameShare**, live shared pages of text at any address (`/sameshare/study-group`).
 
 ## Run locally
 
@@ -96,5 +96,5 @@ The browser tests use a throwaway database in `.data/e2e`. To run them against a
 - Word, PowerPoint and Excel files are download-only; PDF, text and Markdown have previews.
 - Search covers titles, descriptions, keywords and metadata, not the text inside files.
 - A file uploaded but never published stays in storage. Add a lifecycle rule or periodic cleanup.
-- Quick pads are public to anyone who has or guesses the address.
+- SameShare pages are public to anyone who has or guesses the address.
 - The terms and privacy pages are starting drafts and need legal review.

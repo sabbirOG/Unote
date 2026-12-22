@@ -19,7 +19,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     { href: "/admin/reports", label: "Reports", badge: open.n },
     { href: "/admin/users", label: "Users" },
     { href: "/admin/taxonomy", label: "Categories" },
-    { href: "/admin/pads", label: "Pads" },
+    { href: "/admin/sameshare", label: "SameShare" },
     { href: "/admin/settings", label: "Settings" },
     { href: "/admin/activity", label: "Activity log" },
   ];

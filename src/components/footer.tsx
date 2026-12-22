@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Logo } from "./logo";
 
 const columns = [
-  { title: "Explore", links: [["/notes", "Library"], ["/subjects", "Subjects"], ["/universities", "Universities"], ["/pad", "Quick pads"]] },
+  { title: "Explore", links: [["/notes", "Library"], ["/subjects", "Subjects"], ["/universities", "Universities"], ["/sameshare", "SameShare"]] },
   { title: "Contribute", links: [["/upload", "Upload"], ["/dashboard", "Dashboard"], ["/guidelines", "Community guidelines"]] },
   { title: "UNOTE", links: [["/about", "About"], ["/terms", "Terms"], ["/privacy", "Privacy"]] },
 ] as const;

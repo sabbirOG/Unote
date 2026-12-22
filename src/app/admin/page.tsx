@@ -36,7 +36,7 @@ export default async function AdminHome() {
     ["Resources", formatCount(totals.total)], ["Published", formatCount(totals.approved)], ["Pending", formatCount(totals.pending)],
     ["Users", formatCount(u.n)], ["Suspended", formatCount(u.suspended)], ["Downloads", formatCount(totals.downloads)],
     ["Views", formatCount(totals.views)], ["Reviews", formatCount(r.n)], ["Comments", formatCount(c.n)],
-    ["Pads", formatCount(p.n)], ["Storage used", formatBytes(Number(totals.bytes))],
+    ["SameShare pages", formatCount(p.n)], ["Storage used", formatBytes(Number(totals.bytes))],
   ];
 
   return (

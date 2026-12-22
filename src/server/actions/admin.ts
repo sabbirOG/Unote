@@ -168,12 +168,12 @@ export async function saveSettings(_: FormState, form: FormData): Promise<FormSt
   return { ok: "Settings saved." };
 }
 
-export async function deletePad(_: FormState, form: FormData): Promise<FormState> {
+export async function deleteShare(_: FormState, form: FormData): Promise<FormState> {
   const me = await admin();
   if (!me) return DENIED;
   const slug = String(form.get("slug") ?? "");
   await db.delete(pads).where(eq(pads.slug, slug));
-  await log(me.id, "pad.delete", slug);
-  revalidatePath("/admin/pads");
-  return { ok: "Pad deleted." };
+  await log(me.id, "sameshare.delete", slug);
+  revalidatePath("/admin/sameshare");
+  return { ok: "Page deleted." };
 }

@@ -10,7 +10,7 @@ export const ACCEPT = Object.keys(FILE_TYPES).map((e) => `.${e}`).join(",");
 
 export const HARD_MAX_UPLOAD_MB = 50;
 export const PAGE_SIZE = 12;
-export const PAD_MAX_CHARS = 100_000;
+export const SAMESHARE_MAX_CHARS = 100_000;
 export const SEMESTERS = Array.from({ length: 12 }, (_, i) => i + 1);
 
 export const SORTS = {

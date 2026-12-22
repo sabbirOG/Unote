@@ -306,20 +306,20 @@ test("owner sees the rejection and can delete the resource", async ({ browser })
   expect((await page.goto(noteUrl))!.status()).toBe(404);
 });
 
-test("pads save and sync between two visitors", async ({ browser }) => {
+test("SameShare saves and syncs between two visitors", async ({ browser }) => {
   const a = await session(browser);
-  await a.goto("/pad");
-  await a.getByLabel("Pad name").fill("Study Group");
-  await a.getByRole("button", { name: "Open pad" }).click();
-  await expect(a).toHaveURL(/\/pad\/study-group$/);
-  await a.getByLabel("Pad content").fill("Meet at 6pm in the library.");
+  await a.goto("/sameshare");
+  await a.getByLabel("Page name").fill("Study Group");
+  await a.getByRole("button", { name: "Open page" }).click();
+  await expect(a).toHaveURL(/\/sameshare\/study-group$/);
+  await a.getByLabel("Page text").fill("Meet at 6pm in the library.");
   await expect(a.getByText("Saved", { exact: true })).toBeVisible();
 
   const b = await session(browser);
-  await b.goto("/pad/study-group");
-  await expect(b.getByLabel("Pad content")).toHaveValue("Meet at 6pm in the library.");
-  await b.getByLabel("Pad content").fill("Moved to 7pm.");
-  await expect(a.getByLabel("Pad content")).toHaveValue("Moved to 7pm.", { timeout: 10_000 });
+  await b.goto("/sameshare/study-group");
+  await expect(b.getByLabel("Page text")).toHaveValue("Meet at 6pm in the library.");
+  await b.getByLabel("Page text").fill("Moved to 7pm.");
+  await expect(a.getByLabel("Page text")).toHaveValue("Moved to 7pm.", { timeout: 10_000 });
 });
 
 test("upload and file APIs refuse abuse", async ({ request }) => {
@@ -340,9 +340,9 @@ test("no page overflows on phone, tablet or laptop, and every internal link reso
   const page = await session(browser, "admin@unote.test");
   await page.goto("/notes");
   const first = await page.locator("article a").first().getAttribute("href");
-  const routes = ["/", "/notes", first!, `${first}/edit`, "/upload", "/subjects", "/universities", "/u/maya_sample", "/pad", "/pad/study-group",
+  const routes = ["/", "/notes", first!, `${first}/edit`, "/upload", "/subjects", "/universities", "/u/maya_sample", "/sameshare", "/sameshare/study-group",
     "/about", "/guidelines", "/terms", "/privacy", "/dashboard", "/dashboard/uploads", "/dashboard/saved", "/dashboard/downloads", "/dashboard/settings",
-    "/admin", "/admin/resources?status=all", "/admin/reports", "/admin/users", "/admin/taxonomy?tab=course", "/admin/pads", "/admin/settings", "/admin/activity"];
+    "/admin", "/admin/resources?status=all", "/admin/reports", "/admin/users", "/admin/taxonomy?tab=course", "/admin/sameshare", "/admin/settings", "/admin/activity"];
   const links = new Set<string>();
   const overflow: string[] = [];
   for (const width of [375, 768, 1280]) {
@@ -367,4 +367,26 @@ test("no page overflows on phone, tablet or laptop, and every internal link reso
 
 test("no console errors or warnings were seen", () => {
   expect(problems).toEqual([]);
+});
+
+test("SameShare keeps both people's text when they type at once", async ({ browser }) => {
+  const a = await session(browser);
+  const b = await session(browser);
+  await a.goto("/sameshare/together");
+  await a.getByLabel("Page text").fill("Top line\n\nBottom line");
+  await expect(a.getByText("Saved", { exact: true })).toBeVisible();
+  await b.goto("/sameshare/together");
+  await expect(b.getByLabel("Page text")).toHaveValue("Top line\n\nBottom line");
+
+  // One types at the end of the first line while the other types at the end of the last.
+  await a.getByLabel("Page text").evaluate((el: HTMLTextAreaElement) => { el.focus(); el.setSelectionRange(8, 8); });
+  await b.getByLabel("Page text").press("Control+End");
+  await Promise.all([
+    a.keyboard.type(" written by the first person", { delay: 60 }),
+    b.keyboard.type(" written by the second person", { delay: 60 }),
+  ]);
+
+  const expected = "Top line written by the first person\n\nBottom line written by the second person";
+  await expect(a.getByLabel("Page text")).toHaveValue(expected, { timeout: 15_000 });
+  await expect(b.getByLabel("Page text")).toHaveValue(expected, { timeout: 15_000 });
 });

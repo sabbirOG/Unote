@@ -1,3 +1,4 @@
+import { mergeText, moveCaret } from "../../src/lib/merge";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { safeNext, slugify } from "@/lib/utils";
@@ -55,4 +56,20 @@ it("compares request origins", () => {
   expect(sameOrigin(request("http://localhost"))).toBe(true);
   expect(sameOrigin(request("http://evil.example"))).toBe(false);
   expect(sameOrigin(request())).toBe(false);
+});
+
+describe("SameShare merging", () => {
+  it("keeps both people's typing", () => {
+    expect(mergeText("abc", "abcX", "abcY")).toEqual({ text: "abcYX", clean: true });
+    const base = "First line\nSecond line\nThird line";
+    const merged = mergeText(base, base.replace("First", "1st"), base.replace("Third", "3rd"));
+    expect(merged).toEqual({ text: "1st line\nSecond line\n3rd line", clean: true });
+  });
+  it("reports edits whose surroundings are gone", () => {
+    const base = "The exam is on Tuesday in room 204, bring your student card.";
+    expect(mergeText(base, base.replace("204", "310"), "Cancelled.").clean).toBe(false);
+  });
+  it("keeps the caret on the same words when text arrives above it", () => {
+    expect(moveCaret("world", "hello world", 5)).toBe(11);
+  });
 });

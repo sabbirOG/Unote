@@ -8,7 +8,7 @@ export const NAV = [
   { href: "/notes", label: "Library" },
   { href: "/subjects", label: "Subjects" },
   { href: "/universities", label: "Universities" },
-  { href: "/pad", label: "Pads" },
+  { href: "/sameshare", label: "SameShare" },
 ];
 
 export async function Header() {
