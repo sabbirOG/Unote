@@ -8,7 +8,7 @@ export const NAV = [
   { href: "/notes", label: "Library" },
   { href: "/subjects", label: "Subjects" },
   { href: "/universities", label: "Universities" },
-  { href: "/sameshare", label: "SameShare" },
+  { href: "/unote", label: "Unote" },
 ];
 
 export async function Header() {
@@ -17,7 +17,7 @@ export async function Header() {
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur-sm">
       <div className="container-page flex h-16 items-center gap-3">
-        <Link href="/" aria-label="UNOTE home"><Logo /></Link>
+        <Link href="/" aria-label="NoteforNotes home"><Logo /></Link>
         <NavLinks items={NAV} />
         <div className="ml-auto flex items-center gap-2">
           <Link href="/notes" className="btn btn-ghost btn-sm" aria-label="Search the library"><Search className="size-4" /></Link>

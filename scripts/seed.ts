@@ -35,7 +35,7 @@ async function makePdf(title: string, pages: string[][]) {
       flush();
       y -= 6;
     };
-    write("UNOTE sample resource", 9);
+    write("NoteforNotes sample resource", 9);
     write(title, 17, bold);
     y -= 12;
     write(heading, 14, bold);
@@ -84,7 +84,7 @@ if (demo) {
       slug: `${slugify(n.title)}-${randomId(6)}`,
       ownerId: owner,
       title: n.title,
-      description: `Sample study material covering ${n.keywords}. Written to demonstrate the UNOTE library.`,
+      description: `Sample study material covering ${n.keywords}. Written to demonstrate the NoteforNotes library.`,
       keywords: n.keywords,
       courseCode: n.code,
       subjectId,

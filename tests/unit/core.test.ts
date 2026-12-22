@@ -58,7 +58,7 @@ it("compares request origins", () => {
   expect(sameOrigin(request())).toBe(false);
 });
 
-describe("SameShare merging", () => {
+describe("Unote merging", () => {
   it("keeps both people's typing", () => {
     expect(mergeText("abc", "abcX", "abcY")).toEqual({ text: "abcYX", clean: true });
     const base = "First line\nSecond line\nThird line";

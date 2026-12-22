@@ -157,7 +157,7 @@ export default async function HomePage() {
           {[
             { icon: FileSearch, title: "Preview first", text: "Read PDFs and text files in the browser before you download." },
             { icon: BadgeCheck, title: "Reviewed before publishing", text: "Moderators check uploads, and readers can rate and report." },
-            { icon: NotebookPen, title: "SameShare", text: "Type on one device, read it on another. No account needed.", href: "/sameshare" },
+            { icon: NotebookPen, title: "Unote", text: "Type on one device, read it on another. No account needed.", href: "/unote" },
           ].map(({ icon: Icon, title, text, href }) => (
             <div key={title} className="card relative p-6">
               <Icon className="size-6 text-brand" aria-hidden />

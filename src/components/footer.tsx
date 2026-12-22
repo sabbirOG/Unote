@@ -2,9 +2,9 @@ import Link from "next/link";
 import { Logo } from "./logo";
 
 const columns = [
-  { title: "Explore", links: [["/notes", "Library"], ["/subjects", "Subjects"], ["/universities", "Universities"], ["/sameshare", "SameShare"]] },
+  { title: "Explore", links: [["/notes", "Library"], ["/subjects", "Subjects"], ["/universities", "Universities"], ["/unote", "Unote"]] },
   { title: "Contribute", links: [["/upload", "Upload"], ["/dashboard", "Dashboard"], ["/guidelines", "Community guidelines"]] },
-  { title: "UNOTE", links: [["/about", "About"], ["/terms", "Terms"], ["/privacy", "Privacy"]] },
+  { title: "Info", links: [["/about", "About"], ["/terms", "Terms"], ["/privacy", "Privacy"]] },
 ] as const;
 
 export function Footer() {
@@ -24,7 +24,7 @@ export function Footer() {
           </nav>
         ))}
       </div>
-      <div className="container-page border-t border-line py-4 text-xs text-muted">© {new Date().getFullYear()} UNOTE</div>
+      <div className="container-page border-t border-line py-4 text-xs text-muted">© {new Date().getFullYear()} NoteforNotes</div>
     </footer>
   );
 }

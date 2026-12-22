@@ -4,9 +4,9 @@ import { Check, CircleAlert, Download, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ShareButton } from "@/components/reactions";
-import { SAMESHARE_MAX_CHARS } from "@/lib/constants";
+import { UNOTE_MAX_CHARS } from "@/lib/constants";
 import { mergeText, moveCaret } from "@/lib/merge";
-import { readShare, saveShare, type Share } from "@/server/actions/sameshare";
+import { readShare, saveShare, type Share } from "@/server/actions/unote";
 
 type Status = "saved" | "editing" | "saving" | "conflict" | "error";
 
@@ -145,7 +145,7 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
     <div className="container-page flex flex-col gap-3 py-6">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm"><Link href="/sameshare" className="text-muted hover:text-ink">SameShare</Link> <span className="text-muted">/</span></p>
+          <p className="text-sm"><Link href="/unote" className="text-muted hover:text-ink">Unote</Link> <span className="text-muted">/</span></p>
           <h1 className="truncate text-2xl font-semibold">{slug}</h1>
         </div>
         <p className="flex items-center gap-1.5 text-sm text-muted" role="status">
@@ -174,13 +174,13 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }}
         onChange={(e) => change(e.target.value)}
-        maxLength={SAMESHARE_MAX_CHARS}
+        maxLength={UNOTE_MAX_CHARS}
         aria-label="Page text"
         placeholder="Type or paste here…"
         className="ruled field min-h-[60vh] resize-y p-5 leading-7"
         style={{ backgroundAttachment: "local" }}
       />
-      <p className="text-right text-xs text-muted tabular-nums">{text.length.toLocaleString("en")} / {SAMESHARE_MAX_CHARS.toLocaleString("en")} characters · anyone with this link can edit</p>
+      <p className="text-right text-xs text-muted tabular-nums">{text.length.toLocaleString("en")} / {UNOTE_MAX_CHARS.toLocaleString("en")} characters · anyone with this link can edit</p>
     </div>
   );
 }

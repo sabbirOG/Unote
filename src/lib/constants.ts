@@ -10,7 +10,7 @@ export const ACCEPT = Object.keys(FILE_TYPES).map((e) => `.${e}`).join(",");
 
 export const HARD_MAX_UPLOAD_MB = 50;
 export const PAGE_SIZE = 12;
-export const SAMESHARE_MAX_CHARS = 100_000;
+export const UNOTE_MAX_CHARS = 100_000;
 export const SEMESTERS = Array.from({ length: 12 }, (_, i) => i + 1);
 
 export const SORTS = {
@@ -29,6 +29,6 @@ export const REPORT_REASONS = {
   other: "Something else",
 } as const;
 
-export const RESERVED_USERNAMES = ["admin", "unote", "support", "api", "root", "moderator"];
+export const RESERVED_USERNAMES = ["admin", "unote", "notefornotes", "support", "api", "root", "moderator"];
 
 export type FormState = { ok?: string; error?: string; fields?: Record<string, string> } | null;

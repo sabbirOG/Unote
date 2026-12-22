@@ -84,7 +84,7 @@ export async function requestReset(_: FormState, form: FormData): Promise<FormSt
     const token = newToken();
     await db.delete(passwordResets).where(eq(passwordResets.userId, user.id));
     await db.insert(passwordResets).values({ tokenHash: sha256(token), userId: user.id, expiresAt: new Date(Date.now() + 3600_000) });
-    await sendMail(data.email, "Reset your UNOTE password",
+    await sendMail(data.email, "Reset your NoteforNotes password",
       `Use this link within one hour to choose a new password:\n${appUrl()}/reset-password?token=${token}`);
   }
   return { ok: "If that email has an account, a reset link is on its way." };

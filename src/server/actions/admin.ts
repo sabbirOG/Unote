@@ -173,7 +173,7 @@ export async function deleteShare(_: FormState, form: FormData): Promise<FormSta
   if (!me) return DENIED;
   const slug = String(form.get("slug") ?? "");
   await db.delete(pads).where(eq(pads.slug, slug));
-  await log(me.id, "sameshare.delete", slug);
-  revalidatePath("/admin/sameshare");
+  await log(me.id, "unote.delete", slug);
+  revalidatePath("/admin/unote");
   return { ok: "Page deleted." };
 }

@@ -14,10 +14,10 @@ export const dynamic = "force-dynamic";
 export function generateMetadata(): Metadata {
   return {
     metadataBase: new URL(appUrl()),
-    title: { default: "UNOTE — Academic notes, shared well", template: "%s · UNOTE" },
+    title: { default: "NoteforNotes — Academic notes, shared well", template: "%s · NoteforNotes" },
     description: "Find, preview and share lecture notes, past papers, lab reports and study summaries, organised by university, subject and course.",
-    applicationName: "UNOTE",
-    openGraph: { siteName: "UNOTE", type: "website" },
+    applicationName: "NoteforNotes",
+    openGraph: { siteName: "NoteforNotes", type: "website" },
   };
 }
 

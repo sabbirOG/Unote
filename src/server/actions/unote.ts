@@ -3,7 +3,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
-import { SAMESHARE_MAX_CHARS } from "@/lib/constants";
+import { UNOTE_MAX_CHARS } from "@/lib/constants";
 import { allow, clientIp } from "../rate-limit";
 
 const { pads } = schema;
@@ -31,9 +31,9 @@ export async function saveShare(slug: string, content: string, baseRevision: num
   if (!slugSchema.safeParse(slug).success || typeof content !== "string" || !Number.isInteger(baseRevision)) {
     return { status: "error", message: "Invalid page." };
   }
-  if (content.length > SAMESHARE_MAX_CHARS) return { status: "error", message: "This page is full." };
+  if (content.length > UNOTE_MAX_CHARS) return { status: "error", message: "This page is full." };
   // Generous because a whole campus can share one address, and typing saves about once a second.
-  if (!(await allow(`sameshare:${await clientIp()}`, 3000, 600))) return { status: "error", message: "Saving too often. Wait a moment." };
+  if (!(await allow(`unote:${await clientIp()}`, 3000, 600))) return { status: "error", message: "Saving too often. Wait a moment." };
 
   // Optimistic concurrency: write only if nobody else saved since we last read.
   const [saved] = baseRevision === 0

@@ -54,7 +54,7 @@ export function NoteCard({ note, showStatus }: { note: NoteCardData; showStatus?
 
 export function NoteGrid({ notes, showStatus, className }: { notes: NoteCardData[]; showStatus?: boolean; className?: string }) {
   return (
-    <div className={cn("grid gap-4 sm:grid-cols-2 lg:grid-cols-3", className)}>
+    <div className={cn("grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4", className)}>
       {notes.map((n) => <NoteCard key={n.id} note={n} showStatus={showStatus} />)}
     </div>
   );

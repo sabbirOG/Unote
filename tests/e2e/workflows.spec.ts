@@ -306,17 +306,17 @@ test("owner sees the rejection and can delete the resource", async ({ browser })
   expect((await page.goto(noteUrl))!.status()).toBe(404);
 });
 
-test("SameShare saves and syncs between two visitors", async ({ browser }) => {
+test("Unote saves and syncs between two visitors", async ({ browser }) => {
   const a = await session(browser);
-  await a.goto("/sameshare");
+  await a.goto("/unote");
   await a.getByLabel("Page name").fill("Study Group");
   await a.getByRole("button", { name: "Open page" }).click();
-  await expect(a).toHaveURL(/\/sameshare\/study-group$/);
+  await expect(a).toHaveURL(/\/unote\/study-group$/);
   await a.getByLabel("Page text").fill("Meet at 6pm in the library.");
   await expect(a.getByText("Saved", { exact: true })).toBeVisible();
 
   const b = await session(browser);
-  await b.goto("/sameshare/study-group");
+  await b.goto("/unote/study-group");
   await expect(b.getByLabel("Page text")).toHaveValue("Meet at 6pm in the library.");
   await b.getByLabel("Page text").fill("Moved to 7pm.");
   await expect(a.getByLabel("Page text")).toHaveValue("Moved to 7pm.", { timeout: 10_000 });
@@ -340,9 +340,9 @@ test("no page overflows on phone, tablet or laptop, and every internal link reso
   const page = await session(browser, "admin@unote.test");
   await page.goto("/notes");
   const first = await page.locator("article a").first().getAttribute("href");
-  const routes = ["/", "/notes", first!, `${first}/edit`, "/upload", "/subjects", "/universities", "/u/maya_sample", "/sameshare", "/sameshare/study-group",
+  const routes = ["/", "/notes", first!, `${first}/edit`, "/upload", "/subjects", "/universities", "/u/maya_sample", "/unote", "/unote/study-group",
     "/about", "/guidelines", "/terms", "/privacy", "/dashboard", "/dashboard/uploads", "/dashboard/saved", "/dashboard/downloads", "/dashboard/settings",
-    "/admin", "/admin/resources?status=all", "/admin/reports", "/admin/users", "/admin/taxonomy?tab=course", "/admin/sameshare", "/admin/settings", "/admin/activity"];
+    "/admin", "/admin/resources?status=all", "/admin/reports", "/admin/users", "/admin/taxonomy?tab=course", "/admin/unote", "/admin/settings", "/admin/activity"];
   const links = new Set<string>();
   const overflow: string[] = [];
   for (const width of [375, 768, 1280]) {
@@ -369,13 +369,13 @@ test("no console errors or warnings were seen", () => {
   expect(problems).toEqual([]);
 });
 
-test("SameShare keeps both people's text when they type at once", async ({ browser }) => {
+test("Unote keeps both people's text when they type at once", async ({ browser }) => {
   const a = await session(browser);
   const b = await session(browser);
-  await a.goto("/sameshare/together");
+  await a.goto("/unote/together");
   await a.getByLabel("Page text").fill("Top line\n\nBottom line");
   await expect(a.getByText("Saved", { exact: true })).toBeVisible();
-  await b.goto("/sameshare/together");
+  await b.goto("/unote/together");
   await expect(b.getByLabel("Page text")).toHaveValue("Top line\n\nBottom line");
 
   // One types at the end of the first line while the other types at the end of the last.
