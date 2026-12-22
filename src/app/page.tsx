@@ -172,7 +172,7 @@ export default async function HomePage() {
             <h2 className="text-2xl font-semibold sm:text-3xl">Your notes could be someone&apos;s turning point.</h2>
             <p className="mt-2 text-muted">Upload a PDF or document and build a public contribution profile.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Link href="/upload" className="btn btn-primary">Share a resource</Link>
             <Link href="/guidelines" className="btn btn-secondary">Guidelines</Link>
           </div>
