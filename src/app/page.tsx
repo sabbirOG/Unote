@@ -37,49 +37,42 @@ export default async function HomePage() {
 
   return (
     <>
-      <section className="border-b border-line">
-        <div className="container-page grid items-center gap-12 py-14 lg:grid-cols-[1.15fr_1fr] lg:py-20">
-          <div className="rise">
+      <section className="ruled border-b border-line">
+        <div className="container-page py-14 lg:py-20">
+          <div className="rise mx-auto max-w-3xl text-center">
             <p className="eyebrow">The student notes library</p>
-            <h1 className="mt-3 text-4xl leading-[1.08] font-semibold sm:text-6xl">Good notes deserve a <span className="marker">second reader</span>.</h1>
-            <p className="mt-5 max-w-xl text-lg text-muted">Find lecture notes, past papers and summaries for your course. Preview before you download, and share what got you through.</p>
-            <form action="/notes" role="search" className="mt-8 flex max-w-xl gap-2">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted" aria-hidden />
-                <input type="search" name="q" className="field h-12 pl-10" placeholder="Course code, subject or topic" aria-label="Search academic resources" maxLength={100} />
-              </div>
-              <button className="btn btn-primary h-12 px-5">Search</button>
+            <h1 className="mt-4 text-4xl leading-[1.08] font-semibold text-balance sm:text-6xl">Good notes deserve a <span className="marker">second reader</span>.</h1>
+            <p className="mx-auto mt-5 max-w-xl text-lg text-balance text-muted">Find lecture notes, past papers and summaries for your course.</p>
+            <form action="/notes" role="search" className="mx-auto mt-8 flex max-w-2xl items-center gap-2 rounded-2xl border border-line bg-surface p-2 shadow-sm focus-within:border-brand">
+              <Search className="ml-2 size-5 shrink-0 text-muted" aria-hidden />
+              <input type="search" name="q" className="min-w-0 flex-1 bg-transparent py-2 outline-none placeholder:text-muted/70" placeholder="Course code, subject or topic" aria-label="Search academic resources" maxLength={100} />
+              <button className="btn btn-primary h-11 px-6">Search</button>
             </form>
             {popular.length > 0 && (
-              <p className="mt-4 flex flex-wrap items-center gap-2 text-sm text-muted">
+              <p className="mt-4 flex flex-wrap items-center justify-center gap-2 text-sm text-muted">
                 Popular:
                 {popular.slice(0, 4).map((s) => <Link key={s.slug} href={`/notes?subject=${s.slug}`} className="chip border border-line bg-surface py-1 hover:text-brand">{s.name}</Link>)}
               </p>
             )}
-            <div className="mt-8 flex flex-wrap gap-2">
+            <div className="mt-8 flex flex-wrap justify-center gap-2">
               <Link href="/upload" className="btn btn-dark"><Upload className="size-4" />Upload your notes</Link>
               <Link href="/notes" className="btn btn-secondary"><BookOpen className="size-4" />Browse the library</Link>
             </div>
           </div>
 
           {preview.length > 0 && (
-            <div className="relative mx-auto hidden w-full max-w-md lg:block" aria-label="Highlighted resources">
-              <div className="ruled absolute inset-0 -rotate-3 rounded-2xl border border-line bg-sunken" aria-hidden />
-              <ul className="relative space-y-3 p-6">
-                {preview.map((n, i) => (
-                  <li key={n.id} className="rise" style={{ animationDelay: `${i * 90}ms`, marginLeft: `${i * 14}px` }}>
-                    <Link href={`/notes/${n.slug}`} className="card flex gap-3 p-4 shadow-sm transition-transform hover:-translate-y-0.5">
-                      <span className="w-1 shrink-0 rounded" style={{ background: spineColor(n.subject ?? n.title) }} />
-                      <span className="min-w-0">
-                        <span className="block text-[0.6875rem] font-bold tracking-widest text-muted uppercase">{n.courseCode || n.subject}</span>
-                        <span className="mt-0.5 block font-display font-semibold">{n.title}</span>
-                        <span className="mt-1 block text-xs text-muted">{n.author} · {n.fileExt.toUpperCase()}{n.pageCount ? ` · ${plural(n.pageCount, "page")}` : ""}</span>
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <ul className="mx-auto mt-14 hidden max-w-5xl gap-4 md:grid md:grid-cols-3" aria-label="Highlighted resources">
+              {preview.map((n, i) => (
+                <li key={n.id} className="rise" style={{ animationDelay: `${i * 90}ms` }}>
+                  <Link href={`/notes/${n.slug}`} className="card relative block h-full overflow-hidden p-5 pt-6 shadow-sm transition-transform hover:-translate-y-1">
+                    <span className="absolute inset-x-0 top-0 h-1.5" style={{ background: spineColor(n.subject ?? n.title) }} />
+                    <span className="block text-[0.6875rem] font-bold tracking-widest text-muted uppercase">{n.courseCode || n.subject}</span>
+                    <span className="mt-1.5 block font-display font-semibold">{n.title}</span>
+                    <span className="mt-2 block text-xs text-muted">{n.author} · {n.fileExt.toUpperCase()}{n.pageCount ? ` · ${plural(n.pageCount, "page")}` : ""}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </section>
