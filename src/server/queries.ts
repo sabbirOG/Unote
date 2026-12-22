@@ -4,7 +4,7 @@ import { cache } from "react";
 import { db, schema } from "@/db";
 import { PAGE_SIZE, type Sort } from "@/lib/constants";
 
-const { notes, profiles, subjects, departments, universities, categories, courses, users } = schema;
+const { notebooks, notes, profiles, subjects, departments, universities, categories, courses, users } = schema;
 
 export const cardColumns = {
   id: notes.id,
@@ -136,8 +136,18 @@ export const subjectCounts = () =>
     .groupBy(subjects.id)
     .orderBy(desc(approvedCount), asc(subjects.name));
 
+export const selectNotebooks = (universityId?: number) =>
+  db.select({ id: notebooks.id, title: notebooks.title, pages: notebooks.pages, author: profiles.displayName, university: universities.shortName })
+    .from(notebooks)
+    .innerJoin(profiles, eq(profiles.userId, notebooks.ownerId))
+    .leftJoin(universities, eq(universities.id, notebooks.universityId))
+    .where(universityId ? eq(notebooks.universityId, universityId) : undefined)
+    .orderBy(desc(notebooks.updatedAt))
+    .limit(24);
+export type NotebookCardData = Awaited<ReturnType<typeof selectNotebooks>>[number];
+
 export const universityCounts = () =>
-  db.select({ name: universities.name, shortName: universities.shortName, slug: universities.slug, location: universities.location, count: approvedCount })
+  db.select({ id: universities.id, name: universities.name, shortName: universities.shortName, slug: universities.slug, location: universities.location, count: approvedCount })
     .from(universities)
     .leftJoin(notes, approvedJoin(notes.universityId, universities.id))
     .groupBy(universities.id)

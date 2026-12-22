@@ -11,6 +11,7 @@ import { hashPassword, newToken, sha256, verifyPassword } from "../crypto";
 import { sendMail } from "../mail";
 import { allow, clientIp, TOO_MANY } from "../rate-limit";
 import { getSettings } from "../settings";
+import { universityExists } from "../universities";
 import { go, isUniqueViolation, parse } from "./shared";
 
 const { users, profiles, sessions, passwordResets } = schema;
@@ -27,9 +28,12 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
       .refine((v) => !RESERVED_USERNAMES.includes(v), "That username is reserved"),
     email,
     password,
+    // "none" is an explicit choice for people whose university is not listed.
+    universityId: z.preprocess((v) => (v === "none" ? null : Number(v)), z.number().int().positive("Choose your university").nullable()),
     terms: z.literal("on", "Please accept the guidelines to continue"),
   }), form);
   if (error) return error;
+  if (data.universityId && !(await universityExists(data.universityId))) return { error: "Choose your university from the list." };
   if (!(await allow(`register:${await clientIp()}`, 10, 3600))) return { error: TOO_MANY };
 
   const passwordHash = await hashPassword(data.password);
@@ -37,7 +41,7 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
   try {
     userId = await db.transaction(async (tx) => {
       const [user] = await tx.insert(users).values({ email: data.email, passwordHash }).returning({ id: users.id });
-      await tx.insert(profiles).values({ userId: user.id, username: data.username, displayName: data.displayName });
+      await tx.insert(profiles).values({ userId: user.id, username: data.username, displayName: data.displayName, universityId: data.universityId });
       return user.id;
     });
   } catch (err) {
@@ -84,7 +88,7 @@ export async function requestReset(_: FormState, form: FormData): Promise<FormSt
     const token = newToken();
     await db.delete(passwordResets).where(eq(passwordResets.userId, user.id));
     await db.insert(passwordResets).values({ tokenHash: sha256(token), userId: user.id, expiresAt: new Date(Date.now() + 3600_000) });
-    await sendMail(data.email, "Reset your NoteforNotes password",
+    await sendMail(data.email, "Reset your NotesforNotes password",
       `Use this link within one hour to choose a new password:\n${appUrl()}/reset-password?token=${token}`);
   }
   return { ok: "If that email has an account, a reset link is on its way." };

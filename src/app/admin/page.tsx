@@ -53,7 +53,7 @@ export default async function AdminHome() {
           {days.map((d) => (
             <li key={d} className="group flex h-full flex-1 flex-col justify-end" title={`${d}: ${byDay.get(d) ?? 0}`}>
               <span className="mb-1 text-center text-xs text-muted tabular-nums">{byDay.get(d) || ""}</span>
-              <span className="block rounded-t bg-brand group-hover:bg-ink" style={{ height: `${((byDay.get(d) ?? 0) / max) * 80}%`, minHeight: 2 }} />
+              <span className="block rounded-t bg-marker group-hover:bg-ink" style={{ height: `${((byDay.get(d) ?? 0) / max) * 80}%`, minHeight: 2 }} />
               <span className="sr-only">{d}: {byDay.get(d) ?? 0}</span>
             </li>
           ))}
@@ -67,7 +67,7 @@ export default async function AdminHome() {
             {top.map((s) => (
               <li key={s.slug} className="grid grid-cols-[10rem_1fr_2rem] items-center gap-3 text-sm">
                 <span className="truncate">{s.name}</span>
-                <span className="h-2 rounded bg-sunken"><span className="block h-full rounded bg-brand" style={{ width: `${(s.count / top[0].count) * 100}%` }} /></span>
+                <span className="h-2 rounded bg-sunken"><span className="block h-full rounded bg-marker" style={{ width: `${(s.count / top[0].count) * 100}%` }} /></span>
                 <span className="text-right tabular-nums">{s.count}</span>
               </li>
             ))}

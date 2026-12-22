@@ -13,6 +13,7 @@ import { inspectFile } from "../files";
 import { allow, TOO_MANY } from "../rate-limit";
 import { getSettings } from "../settings";
 import { storage } from "../storage";
+import { joinUniversity, universityExists } from "../universities";
 import { go, parse } from "./shared";
 
 const { notes, courses, subjects } = schema;
@@ -34,7 +35,7 @@ const metadata = z.object({
 /** Fills in department and course link from the chosen subject and course code. */
 async function resolve<T extends z.infer<typeof metadata>>(data: T) {
   const [subject] = await db.select().from(subjects).where(eq(subjects.id, data.subjectId));
-  if (!subject) return null;
+  if (!subject || (data.universityId && !(await universityExists(data.universityId)))) return null;
   let courseId: number | null = null;
   if (data.courseCode && data.universityId) {
     const [course] = await db.select({ id: courses.id }).from(courses)
@@ -57,8 +58,10 @@ export async function createNote(_: FormState, form: FormData): Promise<FormStat
   if (!data.fileKey.startsWith(`${user.id}/`) || !(ext in FILE_TYPES)) return { error: "Invalid upload. Attach the file again." };
   if (!(await allow(`publish:${user.id}`, 20, 3600))) return { error: TOO_MANY };
 
+  // Members' notes always belong to their own university; only administrators may file elsewhere.
+  if (user.role !== "admin" && user.universityId) data.universityId = user.universityId;
   const values = await resolve(data);
-  if (!values) return { error: "Choose a valid subject.", fields: { subjectId: "Choose a subject" } };
+  if (!values) return { error: "Choose a valid subject and university." };
 
   const settings = await getSettings();
   const size = await storage().size(data.fileKey);
@@ -89,6 +92,7 @@ export async function createNote(_: FormState, form: FormData): Promise<FormStat
     pageCount: check.pageCount,
     status: approved ? "approved" : "pending",
   });
+  if (!user.universityId && data.universityId && user.role !== "admin") await joinUniversity(user.id, data.universityId);
   revalidatePath("/", "layout");
   go(`/notes/${slug}`, approved ? "published" : "submitted");
   return null;
@@ -101,8 +105,9 @@ export async function updateNote(_: FormState, form: FormData): Promise<FormStat
   if (error) return error;
   const [note] = await db.select().from(notes).where(eq(notes.id, data.id));
   if (!note || (note.ownerId !== user.id && user.role !== "admin")) return { error: "You cannot edit this resource." };
+  if (user.role !== "admin") data.universityId = note.universityId ?? user.universityId ?? data.universityId;
   const values = await resolve(data);
-  if (!values) return { error: "Choose a valid subject." };
+  if (!values) return { error: "Choose a valid subject and university." };
 
   // Owner edits go back through review unless auto-approval is on. A rejected resource is always
   // reviewed again, so editing cannot undo a moderator's decision.

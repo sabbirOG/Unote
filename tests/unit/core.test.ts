@@ -1,3 +1,4 @@
+import { jpegPdf } from "../../src/lib/jpeg-pdf";
 import { mergeText, moveCaret } from "../../src/lib/merge";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
@@ -71,5 +72,14 @@ describe("Unote merging", () => {
   });
   it("keeps the caret on the same words when text arrives above it", () => {
     expect(moveCaret("world", "hello world", 5)).toBe(11);
+  });
+});
+
+describe("Notebook PDF", () => {
+  it("writes one A4 page per image", async () => {
+    const image = { data: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), width: 10, height: 14 };
+    const pdf = await PDFDocument.load(jpegPdf([image, image, image]));
+    expect(pdf.getPageCount()).toBe(3);
+    expect(Math.round(pdf.getPage(0).getWidth())).toBe(595);
   });
 });

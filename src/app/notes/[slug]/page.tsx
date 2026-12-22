@@ -6,7 +6,7 @@ import { notFound } from "next/navigation";
 import { after } from "next/server";
 import { ConfirmAction } from "@/components/confirm";
 import { ActionForm, Field, FieldError, Submit } from "@/components/form";
-import { NoteGrid, spineColor } from "@/components/note-card";
+import { NoteGrid } from "@/components/note-card";
 import { PdfViewer } from "@/components/pdf-viewer";
 import { RatingInput } from "@/components/rating-input";
 import { Reactions, ShareButton } from "@/components/reactions";
@@ -76,7 +76,7 @@ export default async function NotePage({ params }: Props) {
   const mine = reviewList.find((r) => r.userId === user?.id);
   const rating = note.ratingCount ? note.ratingSum / note.ratingCount : 0;
   const meta: Array<[string, string | null | undefined, string?]> = [
-    ["University", university?.name, university ? `/notes?university=${university.slug}` : undefined],
+    ["University", university?.name, university ? `/universities/${university.slug}` : undefined],
     ["Department", department?.name, department ? `/notes?department=${department.slug}` : undefined],
     ["Subject", subject?.name, subject ? `/notes?subject=${subject.slug}` : undefined],
     ["Course", [note.courseCode, course?.title].filter(Boolean).join(" — "), note.courseCode ? `/notes?course=${encodeURIComponent(note.courseCode)}` : undefined],
@@ -100,9 +100,9 @@ export default async function NotePage({ params }: Props) {
         </div>
       )}
 
-      <header className="border-l-4 pl-4" style={{ borderColor: spineColor(subject?.name ?? note.title) }}>
-        <h1 className="text-2xl font-semibold sm:text-4xl">{note.title}</h1>
-        <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
+      <header className="panel px-5 py-10 text-center sm:py-14">
+        <h1 className="mx-auto max-w-4xl text-3xl font-semibold break-words sm:text-5xl">{note.title}</h1>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm text-muted">
           <Link href={`/u/${author.username}`} className="flex items-center gap-2 font-medium text-ink hover:text-brand">
             <Avatar name={author.displayName} className="size-7" />{author.displayName}
           </Link>
@@ -135,13 +135,13 @@ export default async function NotePage({ params }: Props) {
         <div className="min-w-0 space-y-8">
           <section aria-label="Preview">
             {mustSignIn ? (
-              <div className="card ruled p-10 text-center text-sm text-muted">Log in to preview this resource.</div>
+              <div className="card p-10 text-center text-sm text-muted">Log in to preview this resource.</div>
             ) : note.fileExt === "pdf" ? (
               <PdfViewer url={`${fileUrl}?preview=1`} />
             ) : text !== null ? (
               <pre className="card max-h-[75vh] overflow-auto p-5 font-mono text-sm leading-6 whitespace-pre-wrap">{text}</pre>
             ) : (
-              <div className="card ruled p-10 text-center">
+              <div className="card p-10 text-center">
                 <FileText className="mx-auto size-8 text-brand" />
                 <p className="mt-3 font-semibold">{note.fileName}</p>
                 <p className="mt-1 text-sm text-muted">{FILE_TYPES[note.fileExt]?.label} files have no in-browser preview. Download to open it.</p>

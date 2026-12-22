@@ -11,8 +11,8 @@ export default async function SubjectsPage() {
     .map((d) => ({ ...d, subjects: subjects.filter((s) => s.departmentId === d.id).sort((a, b) => a.name.localeCompare(b.name)) }))
     .filter((d) => d.subjects.length);
   return (
-    <div className="container-page py-8">
-      <PageHeader eyebrow="Browse" title="Subjects by department" description="Pick a subject to see every approved resource in it." />
+    <div className="container-page pt-6">
+      <PageHeader panel title="Subjects by department" description="Pick a subject to see every approved resource in it." />
       {!groups.length && <div className="mt-6"><EmptyState title="No subjects yet">An administrator has not added any subjects.</EmptyState></div>}
       <div className="mt-8 grid gap-4 md:grid-cols-2">
         {groups.map((d) => (

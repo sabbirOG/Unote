@@ -13,10 +13,25 @@ type Item = { href: string; label: string };
 export function NavLinks({ items }: { items: Item[] }) {
   const path = usePathname();
   return (
-    <nav aria-label="Main" className="ml-6 hidden items-center gap-1 md:flex">
+    <nav aria-label="Main" className="ml-6 hidden items-center gap-1 lg:flex">
       {items.map((i) => (
         <Link key={i.href} href={i.href} aria-current={path.startsWith(i.href) ? "page" : undefined}
-          className={cn("rounded-md px-3 py-1.5 text-sm font-medium transition-colors", path.startsWith(i.href) ? "bg-sunken text-ink" : "text-muted hover:text-ink")}>
+          className={cn("rounded-full px-3 py-1.5 text-sm font-medium transition-colors", path.startsWith(i.href) ? "bg-brand-soft text-ink" : "text-muted hover:text-ink")}>
+          {i.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** Every feature one tap away where the header is too narrow for them. */
+export function FeatureStrip({ items }: { items: Item[] }) {
+  const path = usePathname();
+  return (
+    <nav aria-label="Features" className="flex gap-2 overflow-x-auto border-t border-line px-4 py-1.5 lg:hidden">
+      {items.map((i) => (
+        <Link key={i.href} href={i.href} aria-current={path.startsWith(i.href) ? "page" : undefined}
+          className={cn("shrink-0 rounded-full border px-3 py-1 text-sm font-medium", path.startsWith(i.href) ? "border-ink bg-ink text-white" : "border-line bg-surface text-muted")}>
           {i.label}
         </Link>
       ))}
@@ -45,7 +60,7 @@ function useDisclosure() {
   return { open, setOpen, ref };
 }
 
-const menuItem = "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium hover:bg-sunken";
+const menuItem = "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium hover:bg-sunken";
 
 export function UserMenu({ user }: { user: { name: string; username: string; isAdmin: boolean } }) {
   const { open, setOpen, ref } = useDisclosure();
@@ -74,10 +89,10 @@ export function UserMenu({ user }: { user: { name: string; username: string; isA
 
 export function MobileNav({ items, signedIn }: { items: Item[]; signedIn: boolean }) {
   const { open, setOpen, ref } = useDisclosure();
-  const links = [...items, { href: "/upload", label: "Upload a resource" },
+  const links = [...items,
     ...(signedIn ? [{ href: "/dashboard", label: "Dashboard" }] : [{ href: "/login", label: "Log in" }, { href: "/register", label: "Sign up" }])];
   return (
-    <div ref={ref} className="md:hidden">
+    <div ref={ref} className="lg:hidden">
       <button className="btn btn-secondary btn-sm" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Menu">
         {open ? <X className="size-4" /> : <Menu className="size-4" />}
       </button>

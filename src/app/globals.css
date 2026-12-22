@@ -1,16 +1,18 @@
 @import "tailwindcss";
 
 @theme {
-  --color-paper: #faf9f5;
-  --color-surface: #ffffff;
-  --color-sunken: #f2f0e9;
+  --color-paper: #fff5d1;
+  --color-surface: #fffdf8;
+  --color-white: #fffdf8;
+  --color-sunken: #ffedb3;
   --color-ink: #16171d;
-  --color-muted: #5b5d69;
-  --color-line: #e5e2d8;
-  --color-brand: #2b3fce;
-  --color-brand-dark: #1f2f9e;
-  --color-brand-soft: #eceefc;
-  --color-marker: #f5c542;
+  --color-muted: #5a5340;
+  --color-line: #f2dc9b;
+  --color-brand: #7a4d00;
+  --color-brand-dark: #5c3a00;
+  --color-brand-soft: #ffe596;
+  --color-marker: #ffb81c;
+  --color-honey: #ffc72e;
   --color-danger: #b3261e;
   --color-danger-soft: #fcecea;
   --color-success: #1d6b45;
@@ -25,26 +27,24 @@
   h1, h2, h3 { @apply font-display tracking-tight; text-wrap: balance; }
   :focus-visible { @apply outline-2 outline-offset-2 outline-brand; }
   button:not(:disabled), [role="button"], select, label[for], summary { cursor: pointer; }
-  ::selection { background: #f5c54266; }
+  ::selection { background: #ffb81c80; }
 }
 
 @layer components {
   .container-page { @apply mx-auto w-full px-4 sm:px-6 lg:px-10; }
-  .btn { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-4 text-sm font-semibold whitespace-nowrap transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60; }
-  .btn-primary { @apply border-brand bg-brand text-white hover:border-brand-dark hover:bg-brand-dark; }
-  .btn-dark { @apply border-ink bg-ink text-white hover:bg-black; }
+  .btn { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-full border px-5 text-sm font-semibold whitespace-nowrap transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60; }
+  .btn-primary, .btn-dark { @apply border-ink bg-ink text-white hover:bg-black; }
   .btn-secondary { @apply border-line bg-surface text-ink hover:border-ink/30 hover:bg-sunken; }
   .btn-ghost { @apply border-transparent text-muted hover:bg-sunken hover:text-ink; }
   .btn-danger { @apply border-danger/30 bg-surface text-danger hover:bg-danger-soft; }
   .btn-sm { @apply min-h-8 px-3 text-[0.8125rem]; }
-  .card { @apply rounded-xl border border-line bg-surface; }
-  .field { @apply block w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-[0.9375rem] text-ink placeholder:text-muted/70 transition-colors hover:border-ink/25 focus:border-brand focus:outline-2 focus:outline-brand/20 aria-[invalid=true]:border-danger; }
+  .panel { @apply rounded-[2rem] bg-linear-to-b from-[#ffe795] to-[#ffd450]; }
+  .card { @apply rounded-2xl border border-line bg-surface; }
+  .field { @apply block w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-[0.9375rem] text-ink placeholder:text-muted/70 transition-colors hover:border-ink/25 focus:border-brand focus:outline-2 focus:outline-brand/20 aria-[invalid=true]:border-danger; }
   .label { @apply mb-1.5 block text-sm font-semibold; }
-  .chip { @apply inline-flex items-center gap-1 rounded-md bg-sunken px-2 py-0.5 text-xs font-medium text-muted; }
-  .eyebrow { @apply text-xs font-semibold tracking-[0.14em] text-brand uppercase; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-muted; }
   .link { @apply font-semibold text-brand underline-offset-4 hover:underline; }
-  .marker { background: linear-gradient(transparent 62%, #f5c542aa 62%, #f5c542aa 92%, transparent 92%); }
-  .ruled { background-image: repeating-linear-gradient(to bottom, transparent 0 1.75rem, #2b3fce14 1.75rem calc(1.75rem + 1px)); }
+  .marker { background: linear-gradient(transparent 62%, #ffb30f 62%, #ffb30f 92%, transparent 92%); }
   .skeleton { @apply animate-pulse rounded-md bg-sunken; }
   .prose-page h2 { @apply mt-8 mb-2 text-xl font-semibold; }
   .prose-page p, .prose-page li { @apply leading-7 text-muted; }
@@ -54,7 +54,7 @@
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .rise { animation: rise 0.35s ease-out both; }
 
-dialog { @apply m-auto w-[min(28rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-6 text-ink shadow-2xl; }
+dialog { @apply m-auto w-[min(28rem,calc(100vw-2rem))] rounded-3xl border border-line bg-surface p-6 text-ink shadow-2xl; }
 dialog::backdrop { background: #16171d80; }
 
 @media (prefers-reduced-motion: reduce) {

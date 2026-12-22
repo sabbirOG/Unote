@@ -5,19 +5,12 @@ import { cn, formatCount } from "@/lib/utils";
 import type { NoteCardData } from "@/server/queries";
 import { StatusBadge } from "./ui";
 
-const SPINES = ["#2b3fce", "#16171d", "#c2410c", "#1d6b45", "#7c3a8c", "#0f6e80"];
-export const spineColor = (seed: string) => SPINES[[...seed].reduce((a, c) => a + c.charCodeAt(0), 0) % SPINES.length];
-
-/** A generated "first page" cover, so every resource has a consistent identity without thumbnails. */
-export function Cover({ note, className }: { note: Pick<NoteCardData, "title" | "courseCode" | "subject" | "fileExt">; className?: string }) {
+/** Every resource gets the same warm cover, told apart by its course code running off the bottom. */
+export function Cover({ note, className }: { note: Pick<NoteCardData, "courseCode" | "subject" | "fileExt">; className?: string }) {
   return (
-    <div aria-hidden className={cn("relative overflow-hidden bg-sunken px-6 pt-5", className)}>
-      <div className="ruled relative h-full rounded-t-md border border-b-0 border-line bg-surface px-4 pt-3 shadow-sm transition-transform duration-200 group-hover:-translate-y-1">
-        <span className="absolute inset-y-0 left-0 w-1 rounded-tl-md" style={{ background: spineColor(note.subject ?? note.title) }} />
-        <p className="truncate text-[0.6875rem] font-bold tracking-widest text-muted uppercase">{note.courseCode || note.subject || "Resource"}</p>
-        <p className="mt-1.5 line-clamp-3 font-display text-base leading-[1.75rem] font-semibold">{note.title}</p>
-      </div>
-      <span className="absolute top-3 right-3 rounded bg-ink px-1.5 py-0.5 text-[0.625rem] font-bold tracking-wider text-white uppercase">{note.fileExt}</span>
+    <div aria-hidden className={cn("relative overflow-hidden bg-linear-to-b from-[#ffe795] to-[#ffd96a]", className)}>
+      <p className="absolute -bottom-3 left-4 text-6xl leading-none font-extrabold tracking-tighter whitespace-nowrap text-honey transition-transform duration-200 group-hover:-translate-y-1.5">{note.courseCode || note.subject || "Notes"}</p>
+      <span className="absolute top-3 right-3 rounded-full bg-ink px-2 py-0.5 text-[0.625rem] font-bold tracking-wider text-white uppercase">{note.fileExt}</span>
     </div>
   );
 }
@@ -26,8 +19,8 @@ export function NoteCard({ note, showStatus }: { note: NoteCardData; showStatus?
   const rating = note.ratingCount ? note.ratingSum / note.ratingCount : null;
   return (
     <article className="card group relative flex flex-col overflow-hidden transition-shadow hover:shadow-[0_10px_30px_-12px_rgb(22_23_29/0.18)]">
-      <Cover note={note} className="h-36" />
-      <div className="flex flex-1 flex-col border-t border-line p-4">
+      <Cover note={note} className="h-28" />
+      <div className="flex flex-1 flex-col p-5">
         <div className="flex flex-wrap gap-1.5">
           {showStatus && <StatusBadge status={note.status} />}
           {note.category && <span className="chip">{note.category}</span>}
@@ -54,7 +47,7 @@ export function NoteCard({ note, showStatus }: { note: NoteCardData; showStatus?
 
 export function NoteGrid({ notes, showStatus, className }: { notes: NoteCardData[]; showStatus?: boolean; className?: string }) {
   return (
-    <div className={cn("grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4", className)}>
+    <div className={cn("grid gap-4 sm:grid-cols-2 lg:grid-cols-3", className)}>
       {notes.map((n) => <NoteCard key={n.id} note={n} showStatus={showStatus} />)}
     </div>
   );

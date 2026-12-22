@@ -36,11 +36,11 @@ export default async function ProfilePage({ params }: Props) {
   ]);
 
   return (
-    <div className="container-page py-8">
-      <div className="card flex flex-wrap items-center gap-6 p-6">
+    <div className="container-page pt-6">
+      <div className="panel flex flex-wrap items-center gap-6 p-6 sm:p-10">
         <Avatar name={person.name} className="size-20 text-xl" />
         <div className="min-w-0 flex-1">
-          <h1 className="text-3xl font-semibold">{person.name}</h1>
+          <h1 className="text-4xl font-semibold">{person.name}</h1>
           <p className="text-sm text-muted">@{person.username} · joined {formatDate(person.joined)}</p>
           {(person.university || person.department) && <p className="mt-1 text-sm">{[person.department, person.university].filter(Boolean).join(", ")}</p>}
           {person.bio && <p className="mt-2 max-w-xl text-muted">{person.bio}</p>}
@@ -52,7 +52,7 @@ export default async function ProfilePage({ params }: Props) {
         </dl>
       </div>
       <h2 className="mt-10 mb-4 text-2xl font-semibold">Contributions</h2>
-      {list.length ? <NoteGrid notes={list} /> : <EmptyState title="No published resources yet" />}
+      {list.length ? <NoteGrid notes={list} className="2xl:grid-cols-4" /> : <EmptyState title="No published resources yet" />}
     </div>
   );
 }

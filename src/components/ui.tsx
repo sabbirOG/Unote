@@ -3,13 +3,22 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-export function PageHeader({ eyebrow, title, description, actions }: {
-  eyebrow?: string; title: string; description?: ReactNode; actions?: ReactNode;
+/** `panel` is the large centred form used at the top of public pages. */
+export function PageHeader({ panel, title, description, actions }: {
+  panel?: boolean; title: string; description?: ReactNode; actions?: ReactNode;
 }) {
+  if (panel) {
+    return (
+      <div className="panel px-5 py-12 text-center sm:py-16">
+        <h1 className="mx-auto max-w-4xl text-4xl font-semibold break-words sm:text-6xl">{title}</h1>
+        {description && <p className="mx-auto mt-4 max-w-2xl text-balance text-muted sm:text-lg">{description}</p>}
+        {actions && <div className="mt-7 flex flex-wrap justify-center gap-2">{actions}</div>}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="max-w-2xl">
-        {eyebrow && <p className="eyebrow mb-2">{eyebrow}</p>}
         <h1 className="text-3xl font-semibold sm:text-4xl">{title}</h1>
         {description && <p className="mt-2 text-muted">{description}</p>}
       </div>
@@ -22,7 +31,7 @@ export function EmptyState({ icon, title, children, action }: {
   icon?: ReactNode; title: string; children?: ReactNode; action?: ReactNode;
 }) {
   return (
-    <div className="ruled rounded-xl border border-dashed border-line bg-surface px-6 py-14 text-center">
+    <div className="rounded-[2rem] border border-dashed border-line bg-surface px-6 py-14 text-center">
       {icon && <div className="mx-auto mb-3 grid size-12 place-items-center rounded-full bg-brand-soft text-brand">{icon}</div>}
       <h2 className="text-lg font-semibold">{title}</h2>
       {children && <p className="mx-auto mt-1 max-w-md text-sm text-muted">{children}</p>}
@@ -35,7 +44,7 @@ export function Stars({ value, className }: { value: number; className?: string 
   return (
     <span className={cn("inline-flex", className)} role="img" aria-label={`${value.toFixed(1)} out of 5 stars`}>
       {[1, 2, 3, 4, 5].map((i) => (
-        <Star key={i} aria-hidden className={cn("size-4", i <= Math.round(value) ? "fill-marker text-marker" : "text-line")} />
+        <Star key={i} aria-hidden className={cn("size-4", i <= Math.round(value) ? "fill-marker text-marker" : "text-ink/30")} />
       ))}
     </span>
   );

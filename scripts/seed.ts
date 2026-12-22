@@ -4,13 +4,14 @@
  */
 import "./env";
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import { closeDb, db, schema } from "../src/db";
 import { slugify } from "../src/lib/utils";
 import { hashPassword, randomId } from "../src/server/crypto";
 import { storage } from "../src/server/storage";
 import * as data from "./seed-data";
+import { universities } from "./universities";
 
 const demo = process.argv.includes("--demo");
 if (demo && (process.env.NODE_ENV === "production" || process.env.DATABASE_URL) && !process.argv.includes("--force")) {
@@ -35,7 +36,7 @@ async function makePdf(title: string, pages: string[][]) {
       flush();
       y -= 6;
     };
-    write("NoteforNotes sample resource", 9);
+    write("NotesforNotes sample resource", 9);
     write(title, 17, bold);
     y -= 12;
     write(heading, 14, bold);
@@ -49,8 +50,9 @@ const id = async (table: typeof schema.universities | typeof schema.departments 
   return row?.id ?? null;
 };
 
-// Universities are fictional samples, so they are only added with the demo data.
-if (demo) await db.insert(schema.universities).values(data.universities).onConflictDoNothing();
+await db.insert(schema.universities).values(universities.map(([name, shortName, slug, location]) => ({ name, shortName, slug, location }))).onConflictDoNothing();
+// Early versions shipped three made-up universities. Their sample notes stay, without a university.
+await db.delete(schema.universities).where(and(inArray(schema.universities.slug, ["northfield", "riverside", "eastbridge"]), eq(schema.universities.location, "Sample campus")));
 for (const [name, slug] of data.departments) await db.insert(schema.departments).values({ name, slug }).onConflictDoNothing();
 for (const [name, slug, dept] of data.subjects) {
   await db.insert(schema.subjects).values({ name, slug, departmentId: await id(schema.departments, dept) }).onConflictDoNothing();
@@ -70,26 +72,25 @@ if (demo) {
   }
 
   for (const [i, n] of data.demoNotes.entries()) {
+    const subjectId = await id(schema.subjects, n.subject);
+    const [subject] = await db.select().from(schema.subjects).where(eq(schema.subjects.id, subjectId!));
+    const [course] = await db.select({ id: schema.courses.id }).from(schema.courses).where(eq(schema.courses.code, n.code));
+    if (!course) await db.insert(schema.courses).values({ code: n.code, title: subject.name, subjectId });
     const [exists] = await db.select({ id: schema.notes.id }).from(schema.notes).where(eq(schema.notes.title, n.title));
     if (exists) continue;
     const owner = userIds[1 + (i % 2)];
     const bytes = await makePdf(n.title, n.pages);
     const key = `${owner}/${randomUUID()}.pdf`;
     await storage().put(key, bytes, "application/pdf");
-    const subjectId = await id(schema.subjects, n.subject);
-    const universityId = await id(schema.universities, n.uni);
-    const [subject] = await db.select().from(schema.subjects).where(eq(schema.subjects.id, subjectId!));
-    await db.insert(schema.courses).values({ code: n.code, title: subject.name, subjectId, universityId }).onConflictDoNothing();
     await db.insert(schema.notes).values({
       slug: `${slugify(n.title)}-${randomId(6)}`,
       ownerId: owner,
       title: n.title,
-      description: `Sample study material covering ${n.keywords}. Written to demonstrate the NoteforNotes library.`,
+      description: `Sample study material covering ${n.keywords}. Written to demonstrate the NotesforNotes library.`,
       keywords: n.keywords,
       courseCode: n.code,
       subjectId,
       departmentId: subject.departmentId,
-      universityId,
       categoryId: await id(schema.categories, n.category),
       semester: n.sem,
       fileKey: key,

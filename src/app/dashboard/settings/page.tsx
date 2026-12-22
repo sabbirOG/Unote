@@ -19,7 +19,7 @@ export default async function SettingsPage() {
           <ActionForm action={updateProfile} className="space-y-4">
             <Field label="Full name" name="displayName" defaultValue={user.displayName} required maxLength={60} />
             <Field as="textarea" label="Bio" name="bio" defaultValue={user.bio} rows={3} maxLength={300} optional />
-            <Field as="select" label="University" name="universityId" defaultValue={user.universityId ?? ""} optional>
+            <Field as="select" label="University" name="universityId" defaultValue={user.universityId ?? ""} optional hint="Your new notes are filed under this university">
               <option value="">Not specified</option>
               {universities.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
             </Field>

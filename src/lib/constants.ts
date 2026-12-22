@@ -29,6 +29,6 @@ export const REPORT_REASONS = {
   other: "Something else",
 } as const;
 
-export const RESERVED_USERNAMES = ["admin", "unote", "notefornotes", "support", "api", "root", "moderator"];
+export const RESERVED_USERNAMES = ["admin", "unote", "notesfornotes", "support", "api", "root", "moderator"];
 
 export type FormState = { ok?: string; error?: string; fields?: Record<string, string> } | null;

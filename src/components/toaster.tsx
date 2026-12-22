@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 const NOTICES: Record<string, string> = {
-  welcome: "Welcome to NoteforNotes. Your account is ready.",
+  welcome: "Welcome to NotesforNotes. Your account is ready.",
   "signed-in": "Signed in.",
   "signed-out": "You have signed out.",
   "password-reset": "Password updated. Sign in with your new password.",

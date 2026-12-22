@@ -5,6 +5,7 @@ import { ActionForm, Field, FieldError, Submit } from "@/components/form";
 import { safeNext } from "@/lib/utils";
 import { register } from "@/server/actions/auth";
 import { getUser } from "@/server/auth";
+import { getTaxonomy } from "@/server/queries";
 import { getSettings } from "@/server/settings";
 
 export const metadata: Metadata = { title: "Create an account" };
@@ -15,6 +16,7 @@ export default async function RegisterPage({ searchParams }: { searchParams: Pro
   if (!(await getSettings()).allowRegistration) {
     return <><h1 className="text-2xl font-semibold">Registrations are closed</h1><p className="mt-2 text-muted">Existing members can still <Link href="/login" className="link">log in</Link>.</p></>;
   }
+  const { universities } = await getTaxonomy();
   return (
     <>
       <h1 className="text-2xl font-semibold">Create your account</h1>
@@ -25,6 +27,11 @@ export default async function RegisterPage({ searchParams }: { searchParams: Pro
         <Field label="Username" name="username" autoComplete="username" required maxLength={24} hint="Shown on your public profile" />
         <Field label="Email" name="email" type="email" autoComplete="email" required />
         <Field label="Password" name="password" type="password" autoComplete="new-password" required hint="At least 8 characters with a letter and a number" />
+        <Field as="select" label="University" name="universityId" required defaultValue="" hint="Your notes are filed here for your classmates">
+          <option value="">Choose your university</option>
+          {universities.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          <option value="none">Mine is not listed</option>
+        </Field>
         <div>
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" name="terms" className="mt-1 size-4 accent-brand" />

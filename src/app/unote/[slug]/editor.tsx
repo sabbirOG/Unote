@@ -177,7 +177,7 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
         maxLength={UNOTE_MAX_CHARS}
         aria-label="Page text"
         placeholder="Type or paste here…"
-        className="ruled field min-h-[60vh] resize-y p-5 leading-7"
+        className="field min-h-[60vh] resize-y p-5 leading-7"
         style={{ backgroundAttachment: "local" }}
       />
       <p className="text-right text-xs text-muted tabular-nums">{text.length.toLocaleString("en")} / {UNOTE_MAX_CHARS.toLocaleString("en")} characters · anyone with this link can edit</p>

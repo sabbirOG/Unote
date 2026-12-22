@@ -25,13 +25,13 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
   };
 
   return (
-    <div className="container-page py-8">
-      <PageHeader eyebrow="Library" title={values.q ? `Results for “${values.q}”` : "Browse resources"} description={plural(result.total, "resource")} />
+    <div className="container-page pt-6">
+      <PageHeader panel title={values.q ? `Results for “${values.q}”` : "Browse resources"} description={plural(result.total, "resource")} />
       <div className="mt-6">
         {/* Keyed so fields reset when the URL changes. */}
         <Filters key={JSON.stringify({ ...values, page: undefined })} values={values} taxonomy={taxonomy} sort={result.sort}>
           {result.items.length ? (
-            <NoteGrid notes={result.items} className="sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3" />
+            <NoteGrid notes={result.items} className="sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" />
           ) : (
             <EmptyState icon={<SearchX className="size-5" />} title="Nothing matches yet"
               action={<div className="flex flex-wrap justify-center gap-2"><Link href="/notes" className="btn btn-secondary">Clear filters</Link><Link href="/upload" className="btn btn-primary">Upload the first one</Link></div>}>

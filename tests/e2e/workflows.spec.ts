@@ -52,6 +52,7 @@ test("registration validates, signs up, and protects pages", async ({ browser })
   await page.getByLabel("Full name").fill("Test Student");
   await page.getByLabel("Username").fill("test_student");
   await page.getByLabel("Email").fill(student.email);
+  await page.getByLabel("University").selectOption({ label: "United International University" });
   await page.getByLabel("Password").fill("short");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByText("Use at least 8 characters")).toBeVisible();
@@ -109,7 +110,7 @@ test("upload is validated, held for review, and private until approved", async (
     await page.getByLabel("Description").fill("A short revision sheet on breadth first and depth first search.");
     await page.getByLabel("Subject").selectOption({ label: "Data Structures" });
     await page.getByLabel("Category").selectOption({ label: "Summary" });
-    await page.getByLabel("University").selectOption({ label: "Northfield University" });
+    await expect(page.getByText("United International University")).toBeVisible(); // filed under the student's own university
     await page.getByLabel("Course code").fill("cse 2217");
     await page.getByLabel("Semester").selectOption("3");
     await page.getByLabel("Keywords").fill("graphs, bfs, dfs");
@@ -147,6 +148,37 @@ test("admin approves the upload", async ({ browser }) => {
   await expect(page.getByText("resource.approve")).toBeVisible();
 });
 
+test("notes are kept under the uploader's university", async ({ browser }) => {
+  const visitor = await session(browser);
+  await visitor.goto("/universities");
+  await visitor.getByLabel("Find a university").fill("BUET");
+  await expect(visitor.getByRole("link", { name: /Bangladesh University of Engineering and Technology/ })).toBeVisible();
+  await visitor.getByLabel("Find a university").fill("UIU");
+  await visitor.getByRole("link", { name: /United International University/ }).click();
+  await expect(visitor).toHaveURL(/\/universities\/united-international-university$/);
+  await expect(visitor.getByRole("link", { name: TITLE })).toBeVisible();
+  await visitor.goto("/universities/north-south-university");
+  await expect(visitor.getByRole("link", { name: TITLE })).toHaveCount(0);
+
+  // A classmate sees it on the homepage; a student elsewhere gets their own university.
+  const join = async (page: Page, university: string) => {
+    await page.goto("/dashboard/settings");
+    await page.getByLabel("University").selectOption({ label: university });
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await expect(page.getByText("Profile updated.").first()).toBeVisible();
+  };
+  const classmate = await session(browser, "maya@unote.test");
+  await join(classmate, "United International University");
+  await classmate.goto("/");
+  await expect(classmate.locator("section", { has: classmate.getByRole("heading", { name: "From United International University" }) }).getByRole("link", { name: TITLE })).toBeVisible();
+  const other = await session(browser, "omar@unote.test");
+  await join(other, "North South University");
+  await other.goto("/");
+  const section = other.locator("section", { has: other.getByRole("heading", { name: "From North South University" }) });
+  await expect(section.locator("article").first()).toBeVisible(); // his earlier notes moved with him
+  await expect(section.getByRole("link", { name: TITLE })).toHaveCount(0);
+});
+
 test("search, filters and sorting find the right resources", async ({ browser }) => {
   const page = await session(browser);
   await page.goto("/");
@@ -154,8 +186,8 @@ test("search, filters and sorting find the right resources", async ({ browser })
   await page.getByRole("searchbox", { name: "Search academic resources" }).press("Enter");
   await expect(page.getByRole("link", { name: TITLE, exact: true })).toBeVisible();
 
-  await page.goto("/notes?q=riverside");
-  await expect(page.getByRole("link", { name: "CPU scheduling algorithms compared" })).toBeVisible();
+  await page.goto("/notes?q=united+international");
+  await expect(page.getByRole("link", { name: TITLE, exact: true })).toBeVisible();
 
   await page.goto("/notes");
   await page.getByLabel("Subject").selectOption({ label: "Calculus" });
@@ -340,12 +372,15 @@ test("no page overflows on phone, tablet or laptop, and every internal link reso
   const page = await session(browser, "admin@unote.test");
   await page.goto("/notes");
   const first = await page.locator("article a").first().getAttribute("href");
-  const routes = ["/", "/notes", first!, `${first}/edit`, "/upload", "/subjects", "/universities", "/u/maya_sample", "/unote", "/unote/study-group",
+  const routes = ["/", "/notes", first!, `${first}/edit`, "/upload", "/subjects", "/universities", "/universities/united-international-university", "/u/maya_sample", "/unote", "/unote/study-group", "/notebook", "/notebook/new",
     "/about", "/guidelines", "/terms", "/privacy", "/dashboard", "/dashboard/uploads", "/dashboard/saved", "/dashboard/downloads", "/dashboard/settings",
     "/admin", "/admin/resources?status=all", "/admin/reports", "/admin/users", "/admin/taxonomy?tab=course", "/admin/unote", "/admin/settings", "/admin/activity"];
   const links = new Set<string>();
   const overflow: string[] = [];
-  for (const width of [375, 768, 1280]) {
+  const context = page.context();
+  await Promise.all([375, 768, 1280].map(async (width) => {
+    const page = await context.newPage();
+    watch(page);
     await page.setViewportSize({ width, height: 800 });
     for (const route of routes) {
       const response = await page.goto(route, { waitUntil: "networkidle" });
@@ -357,7 +392,7 @@ test("no page overflows on phone, tablet or laptop, and every internal link reso
       }
       if (width !== 768) await page.screenshot({ path: `test-results/shots/${width}${route.replace(/[^a-z0-9]+/gi, "_")}.png`, fullPage: true });
     }
-  }
+  }));
   expect(overflow).toEqual([]);
   for (const link of links) {
     if (link.startsWith("/api/")) continue;
@@ -389,4 +424,81 @@ test("Unote keeps both people's text when they type at once", async ({ browser }
   const expected = "Top line written by the first person\n\nBottom line written by the second person";
   await expect(a.getByLabel("Page text")).toHaveValue(expected, { timeout: 15_000 });
   await expect(b.getByLabel("Page text")).toHaveValue(expected, { timeout: 15_000 });
+});
+
+test("Notebook: draw with mouse, pen and finger, type, download and publish", async ({ browser }) => {
+  const page = await session(browser, "maya@unote.test");
+  await page.goto("/notebook/new");
+  const sheet = page.getByRole("img", { name: "Page 1" });
+  const box = (await sheet.boundingBox())!;
+  const undo = page.getByRole("button", { name: "Undo" });
+  const cdp = await page.context().newCDPSession(page);
+  const at = (dx: number, dy: number) => ({ x: box.x + dx, y: box.y + dy });
+  const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem("notebook:draft") ?? "{}").pages?.[0] ?? []);
+
+  await expect(undo).toBeDisabled();
+  await page.mouse.move(at(40, 60).x, at(40, 60).y);
+  await page.mouse.down();
+  await page.mouse.move(at(200, 90).x, at(200, 90).y, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await draft()).length).toBe(1);
+
+  // A finger draws until a stylus is seen.
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at(60, 130)] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [at(160, 150)] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(async () => (await draft()).length).toBe(2);
+
+  const pen = { pointerType: "pen" as const, button: "left" as const, force: 0.9 };
+  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...at(60, 190), ...pen, buttons: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at(180, 200), ...pen, buttons: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at(180, 200), ...pen, buttons: 0 });
+  await expect.poll(async () => (await draft()).length).toBe(3);
+  expect((await draft())[2].pts[2]).toBe(90);
+  await expect(page.getByLabel("Draw with finger")).not.toBeChecked();
+
+  // Now a resting finger leaves no mark.
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at(60, 260)] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+  await page.getByRole("button", { name: "Eraser" }).click();
+  await page.mouse.click(at(40, 60).x, at(40, 60).y);
+  await expect.poll(async () => (await draft()).length).toBe(2);
+  await undo.click();
+  await expect.poll(async () => (await draft()).length).toBe(3);
+
+  await page.getByRole("button", { name: "Type text" }).click();
+  await page.mouse.click(at(50, 300).x, at(50, 300).y);
+  await page.getByLabel("Text on page").fill("Typed line: বাংলা and English");
+  await page.getByLabel("Notebook title").fill("Handwritten graph notes");
+  await expect.poll(async () => (await draft()).length).toBe(4);
+
+  await page.reload();
+  await expect(page.getByLabel("Notebook title")).toHaveValue("Handwritten graph notes");
+  await page.getByRole("button", { name: "Add page" }).click();
+  await expect(page.getByText("Page 2 of 2")).toBeVisible();
+
+  const pdfDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "PDF" }).click();
+  const file = await pdfDownload;
+  expect(file.suggestedFilename()).toBe("Handwritten graph notes.pdf");
+  expect((await PDFDocument.load(readFileSync(await file.path()))).getPageCount()).toBe(2);
+
+  await page.getByRole("button", { name: "Publish" }).click();
+  await expect(page).toHaveURL(/\/notebook\/[0-9a-f-]{36}$/);
+  const url = page.url();
+
+  const visitor = await session(browser);
+  await visitor.goto("/notebook");
+  await visitor.getByRole("link", { name: /Handwritten graph notes/ }).click();
+  await expect(visitor).toHaveURL(url);
+  await expect(visitor.getByRole("img", { name: "Page 1" })).toContainText("Typed line");
+  await expect(visitor.getByRole("button", { name: "Download PDF" })).toBeVisible();
+  await expect(visitor.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  await expect(visitor.getByRole("toolbar")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete notebook" }).click();
+  await expect(page).toHaveURL(/\/notebook$/);
+  await expect(page.getByText("Handwritten graph notes")).toHaveCount(0);
 });

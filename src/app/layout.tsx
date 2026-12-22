@@ -14,14 +14,14 @@ export const dynamic = "force-dynamic";
 export function generateMetadata(): Metadata {
   return {
     metadataBase: new URL(appUrl()),
-    title: { default: "NoteforNotes — Academic notes, shared well", template: "%s · NoteforNotes" },
+    title: { default: "NotesforNotes — Academic notes, shared well", template: "%s · NotesforNotes" },
     description: "Find, preview and share lecture notes, past papers, lab reports and study summaries, organised by university, subject and course.",
-    applicationName: "NoteforNotes",
-    openGraph: { siteName: "NoteforNotes", type: "website" },
+    applicationName: "NotesforNotes",
+    openGraph: { siteName: "NotesforNotes", type: "website" },
   };
 }
 
-export const viewport: Viewport = { themeColor: "#faf9f5", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#fff5d1", width: "device-width", initialScale: 1 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const { announcement } = await getSettings();

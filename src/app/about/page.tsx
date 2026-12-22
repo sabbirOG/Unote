@@ -5,7 +5,7 @@ export const metadata: Metadata = { title: "About" };
 
 export default function About() {
   return (
-    <ProsePage title="About NoteforNotes" intro="NoteforNotes is a library of study material written and shared by students.">
+    <ProsePage title="About NotesforNotes" intro="NotesforNotes is a library of study material written and shared by students.">
       <h2>What you can do</h2>
       <ul>
         <li>Search by title, course code, subject, university or keyword.</li>

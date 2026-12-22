@@ -4,6 +4,8 @@ import {
   serial, text, timestamp, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
 
+import type { NotebookPage } from "../lib/notebook";
+
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
@@ -201,3 +203,13 @@ export const rateLimits = pgTable("rate_limits", {
 export const notesRelations = relations(notes, ({ one }) => ({
   owner: one(users, { fields: [notes.ownerId], references: [users.id] }),
 }));
+
+export const notebooks = pgTable("notebooks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  universityId: integer("university_id").references(() => universities.id, { onDelete: "set null" }),
+  title: text("title").notNull(),
+  pages: jsonb("pages").$type<NotebookPage[]>().notNull(),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("notebooks_owner_idx").on(t.ownerId), index("notebooks_updated_idx").on(t.updatedAt), index("notebooks_university_idx").on(t.universityId)]);

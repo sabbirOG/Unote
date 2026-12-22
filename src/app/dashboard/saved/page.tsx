@@ -19,7 +19,7 @@ export default async function Saved() {
     <>
       <PageHeader title="Saved resources" />
       <div className="mt-6">
-        {list.length ? <NoteGrid notes={list} className="lg:grid-cols-2 xl:grid-cols-3" /> : (
+        {list.length ? <NoteGrid notes={list} className="lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" /> : (
           <EmptyState icon={<Bookmark className="size-5" />} title="Nothing saved yet" action={<Link href="/notes" className="btn btn-primary">Browse the library</Link>}>
             Press Save on any resource to keep it here.
           </EmptyState>

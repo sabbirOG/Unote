@@ -1,6 +1,6 @@
-# NoteforNotes
+# NotesforNotes
 
-A library for academic notes: search, preview, download, review and upload study material, with moderation and an admin dashboard. It also has **Unote**, live shared pages of text at any address (`/unote/study-group`).
+A library for academic notes: search, preview, download, review and upload study material, with moderation and an admin dashboard. It also has **Unote**, live shared pages of text at any address (`/unote/study-group`), and **Notebook** (`/notebook`): pages you draw or type on, download as PDF or PNG, and publish.
 
 ## Run locally
 
@@ -9,7 +9,7 @@ Needs Node 20.9 or newer. No database server is required: without `DATABASE_URL`
 ```bash
 npm install
 npm run db:migrate
-npm run db:seed -- --demo   # sample universities, accounts and resources
+npm run db:seed -- --demo   # adds a few sample accounts and notes
 npm run dev                 # http://localhost:3000
 ```
 
@@ -41,7 +41,7 @@ tests/           unit (Vitest) and browser workflows (Playwright)
 | Taxonomy | `universities`, `departments`, `subjects`, `courses`, `categories` |
 | Resources | `notes` (with a generated full-text search column), `downloads` |
 | Community | `likes`, `bookmarks`, `reviews`, `comments`, `reports` |
-| Operations | `admin_activities`, `settings`, `pads`, `rate_limits` |
+| Operations | `admin_activities`, `settings`, `pads`, `notebooks`, `rate_limits` |
 
 Change `src/db/schema.ts`, then `npm run db:generate` and `npm run db:migrate`.
 

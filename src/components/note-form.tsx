@@ -78,7 +78,7 @@ function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: strin
           const file = e.dataTransfer.files[0];
           if (file) void start(file);
         }}
-        className={cn("ruled flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed bg-surface px-6 py-10 text-center transition-colors has-focus-visible:outline-2 has-focus-visible:outline-brand",
+        className={cn("flex cursor-pointer flex-col items-center rounded-3xl border-2 border-dashed bg-surface px-6 py-10 text-center transition-colors has-focus-visible:outline-2 has-focus-visible:outline-brand",
           dragging ? "border-brand bg-brand-soft" : "border-line hover:border-brand/50", upload.phase !== "idle" && "hidden")}
       >
         <FileUp className="size-8 text-brand" aria-hidden />
@@ -94,7 +94,7 @@ function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: strin
             <p className="text-xs text-muted" role="status">{formatBytes(upload.size)} · {upload.phase === "done" ? "Uploaded" : `Uploading ${upload.progress}%`}</p>
             {upload.phase === "uploading" && (
               <div className="mt-2 h-1.5 overflow-hidden rounded bg-sunken" role="progressbar" aria-valuenow={upload.progress} aria-valuemin={0} aria-valuemax={100} aria-label="Upload progress">
-                <div className="h-full bg-brand transition-[width]" style={{ width: `${upload.progress}%` }} />
+                <div className="h-full bg-marker transition-[width]" style={{ width: `${upload.progress}%` }} />
               </div>
             )}
           </div>
@@ -107,7 +107,8 @@ function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: strin
   );
 }
 
-export function NoteForm({ taxonomy, maxMb, note }: { taxonomy: Taxonomy; maxMb: number; note?: NoteDefaults }) {
+/** `university` is set when the uploader belongs to one, which fixes where the notes are filed. */
+export function NoteForm({ taxonomy, maxMb, note, university }: { taxonomy: Taxonomy; maxMb: number; note?: NoteDefaults; university?: string }) {
   const [title, setTitle] = useState(note?.title ?? "");
   const action = (note ? updateNote : createNote) as (s: FormState, f: FormData) => Promise<FormState>;
   const options = (list: Array<{ id: number; name: string }>, placeholder: string) => (
@@ -128,7 +129,9 @@ export function NoteForm({ taxonomy, maxMb, note }: { taxonomy: Taxonomy; maxMb:
         <Field className="sm:col-span-2" as="textarea" label="Description" name="description" rows={4} maxLength={3000} required defaultValue={note?.description} hint="What does it cover, and who is it useful for?" />
         <Field as="select" label="Subject" name="subjectId" required defaultValue={note?.subjectId ?? ""}>{options(taxonomy.subjects, "Choose a subject")}</Field>
         <Field as="select" label="Category" name="categoryId" required defaultValue={note?.categoryId ?? ""}>{options(taxonomy.categories, "Choose a category")}</Field>
-        <Field as="select" label="University" name="universityId" optional defaultValue={note?.universityId ?? ""}>{options(taxonomy.universities, "Not specified")}</Field>
+        {university
+          ? <div><p className="label">University</p><p className="rounded-xl bg-brand-soft px-3.5 py-2.5 text-[0.9375rem]">{university}</p></div>
+          : <Field as="select" label="University" name="universityId" optional defaultValue={note?.universityId ?? ""}>{options(taxonomy.universities, "Not specified")}</Field>}
         <Field as="select" label="Department" name="departmentId" optional defaultValue={note?.departmentId ?? ""}>{options(taxonomy.departments, "From the subject")}</Field>
         <Field label="Course code" name="courseCode" optional maxLength={20} list="course-codes" defaultValue={note?.courseCode} placeholder="CSE 2215" />
         <datalist id="course-codes">{codes.map((c) => <option key={c} value={c} />)}</datalist>
