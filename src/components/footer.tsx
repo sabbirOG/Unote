@@ -10,8 +10,8 @@ const columns = [
 export function Footer() {
   return (
     <footer className="mt-20 border-t border-line bg-surface">
-      <div className="container-page grid gap-8 py-12 sm:grid-cols-2 md:grid-cols-[2fr_1fr_1fr_1fr]">
-        <div>
+      <div className="container-page grid grid-cols-3 gap-x-4 gap-y-8 py-12 md:grid-cols-[2fr_1fr_1fr_1fr] md:gap-8">
+        <div className="col-span-3 md:col-span-1">
           <Logo />
           <p className="mt-3 max-w-xs text-sm text-muted">Academic notes, shared by students and reviewed before they go live.</p>
         </div>
