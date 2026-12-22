@@ -1,0 +1,26 @@
+"use server";
+
+import { eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { db, schema } from "@/db";
+import type { FormState } from "@/lib/constants";
+import { getUser } from "../auth";
+import { parse } from "./shared";
+
+const optionalId = z.preprocess((v) => (v ? Number(v) : null), z.number().int().positive().nullable());
+
+export async function updateProfile(_: FormState, form: FormData): Promise<FormState> {
+  const user = await getUser();
+  if (!user) return { error: "Please sign in again." };
+  const { data, error } = parse(z.object({
+    displayName: z.string().trim().min(2, "Enter your name").max(60),
+    bio: z.string().trim().max(300),
+    universityId: optionalId,
+    departmentId: optionalId,
+  }), form);
+  if (error) return error;
+  await db.update(schema.profiles).set(data).where(eq(schema.profiles.userId, user.id));
+  revalidatePath("/", "layout");
+  return { ok: "Profile updated." };
+}

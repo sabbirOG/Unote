@@ -1,0 +1,203 @@
+import { relations, sql, type SQL } from "drizzle-orm";
+import {
+  boolean, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey,
+  serial, text, timestamp, uniqueIndex, uuid,
+} from "drizzle-orm/pg-core";
+
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+
+export const userRole = pgEnum("user_role", ["user", "admin"]);
+export const userStatus = pgEnum("user_status", ["active", "suspended"]);
+export const noteStatus = pgEnum("note_status", ["pending", "approved", "rejected"]);
+export const reportStatus = pgEnum("report_status", ["open", "resolved", "dismissed"]);
+
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  role: userRole("role").notNull().default("user"),
+  status: userStatus("status").notNull().default("active"),
+  createdAt: createdAt(),
+  lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+}, (t) => [uniqueIndex("users_email_uq").on(t.email)]);
+
+export const universities = pgTable("universities", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  shortName: text("short_name").notNull().default(""),
+  slug: text("slug").notNull().unique(),
+  location: text("location").notNull().default(""),
+});
+
+export const departments = pgTable("departments", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+});
+
+export const subjects = pgTable("subjects", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  departmentId: integer("department_id").references(() => departments.id, { onDelete: "set null" }),
+}, (t) => [index("subjects_department_idx").on(t.departmentId)]);
+
+export const courses = pgTable("courses", {
+  id: serial("id").primaryKey(),
+  code: text("code").notNull(),
+  title: text("title").notNull(),
+  subjectId: integer("subject_id").references(() => subjects.id, { onDelete: "set null" }),
+  universityId: integer("university_id").references(() => universities.id, { onDelete: "cascade" }),
+}, (t) => [uniqueIndex("courses_code_university_uq").on(t.code, t.universityId)]);
+
+export const categories = pgTable("categories", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+});
+
+export const profiles = pgTable("profiles", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  username: text("username").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  bio: text("bio").notNull().default(""),
+  universityId: integer("university_id").references(() => universities.id, { onDelete: "set null" }),
+  departmentId: integer("department_id").references(() => departments.id, { onDelete: "set null" }),
+});
+
+export const sessions = pgTable("sessions", {
+  id: text("id").primaryKey(), // SHA-256 of the cookie token
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [index("sessions_user_idx").on(t.userId)]);
+
+export const passwordResets = pgTable("password_resets", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+export const notes = pgTable("notes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  slug: text("slug").notNull().unique(),
+  ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  keywords: text("keywords").notNull().default(""),
+  courseCode: text("course_code").notNull().default(""),
+  courseId: integer("course_id").references(() => courses.id, { onDelete: "set null" }),
+  subjectId: integer("subject_id").references(() => subjects.id, { onDelete: "set null" }),
+  departmentId: integer("department_id").references(() => departments.id, { onDelete: "set null" }),
+  universityId: integer("university_id").references(() => universities.id, { onDelete: "set null" }),
+  categoryId: integer("category_id").references(() => categories.id, { onDelete: "set null" }),
+  semester: integer("semester"),
+  fileKey: text("file_key").notNull(),
+  fileName: text("file_name").notNull(),
+  fileExt: text("file_ext").notNull(),
+  fileSize: integer("file_size").notNull(),
+  pageCount: integer("page_count"),
+  status: noteStatus("status").notNull().default("pending"),
+  rejectionReason: text("rejection_reason").notNull().default(""),
+  featured: boolean("featured").notNull().default(false),
+  viewCount: integer("view_count").notNull().default(0),
+  downloadCount: integer("download_count").notNull().default(0),
+  likeCount: integer("like_count").notNull().default(0),
+  ratingSum: integer("rating_sum").notNull().default(0),
+  ratingCount: integer("rating_count").notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  search: tsvector("search").generatedAlwaysAs((): SQL => sql`
+    setweight(to_tsvector('english', coalesce(${notes.title}, '')), 'A') ||
+    setweight(to_tsvector('english', coalesce(${notes.courseCode}, '') || ' ' || coalesce(${notes.keywords}, '')), 'B') ||
+    setweight(to_tsvector('english', coalesce(${notes.description}, '')), 'C')`),
+}, (t) => [
+  index("notes_search_idx").using("gin", t.search),
+  index("notes_status_created_idx").on(t.status, t.createdAt),
+  index("notes_owner_idx").on(t.ownerId),
+  index("notes_subject_idx").on(t.subjectId),
+  index("notes_department_idx").on(t.departmentId),
+  index("notes_university_idx").on(t.universityId),
+  check("notes_semester_range", sql`${t.semester} is null or ${t.semester} between 1 and 12`),
+]);
+
+const userId = () => uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" });
+const noteId = () => uuid("note_id").notNull().references(() => notes.id, { onDelete: "cascade" });
+
+export const likes = pgTable("likes", { userId: userId(), noteId: noteId(), createdAt: createdAt() },
+  (t) => [primaryKey({ columns: [t.userId, t.noteId] }), index("likes_note_idx").on(t.noteId)]);
+
+export const bookmarks = pgTable("bookmarks", { userId: userId(), noteId: noteId(), createdAt: createdAt() },
+  (t) => [primaryKey({ columns: [t.userId, t.noteId] }), index("bookmarks_note_idx").on(t.noteId)]);
+
+export const downloads = pgTable("downloads", {
+  id: serial("id").primaryKey(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  noteId: noteId(),
+  createdAt: createdAt(),
+}, (t) => [index("downloads_user_idx").on(t.userId, t.createdAt), index("downloads_note_idx").on(t.noteId)]);
+
+export const reviews = pgTable("reviews", {
+  id: serial("id").primaryKey(),
+  userId: userId(),
+  noteId: noteId(),
+  rating: integer("rating").notNull(),
+  body: text("body").notNull().default(""),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("reviews_user_note_uq").on(t.userId, t.noteId),
+  index("reviews_note_idx").on(t.noteId),
+  check("reviews_rating_range", sql`${t.rating} between 1 and 5`),
+]);
+
+export const comments = pgTable("comments", {
+  id: serial("id").primaryKey(),
+  userId: userId(),
+  noteId: noteId(),
+  body: text("body").notNull(),
+  createdAt: createdAt(),
+}, (t) => [index("comments_note_idx").on(t.noteId, t.createdAt)]);
+
+export const reports = pgTable("reports", {
+  id: serial("id").primaryKey(),
+  reporterId: uuid("reporter_id").references(() => users.id, { onDelete: "set null" }),
+  noteId: noteId(),
+  commentId: integer("comment_id").references(() => comments.id, { onDelete: "cascade" }),
+  reason: text("reason").notNull(),
+  details: text("details").notNull().default(""),
+  status: reportStatus("status").notNull().default("open"),
+  createdAt: createdAt(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+}, (t) => [index("reports_status_idx").on(t.status, t.createdAt)]);
+
+export const adminActivities = pgTable("admin_activities", {
+  id: serial("id").primaryKey(),
+  adminId: uuid("admin_id").references(() => users.id, { onDelete: "set null" }),
+  action: text("action").notNull(),
+  target: text("target").notNull(),
+  detail: text("detail").notNull().default(""),
+  createdAt: createdAt(),
+});
+
+export const settings = pgTable("settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+});
+
+export const pads = pgTable("pads", {
+  slug: text("slug").primaryKey(),
+  content: text("content").notNull().default(""),
+  revision: integer("revision").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+});
+
+export const notesRelations = relations(notes, ({ one }) => ({
+  owner: one(users, { fields: [notes.ownerId], references: [users.id] }),
+}));

@@ -1,0 +1,33 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+/** Per-request Content Security Policy with a script nonce. */
+export function proxy(request: NextRequest) {
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const dev = process.env.NODE_ENV !== "production";
+  // Direct-to-bucket uploads need the storage origin in connect-src.
+  const storage = process.env.STORAGE_DRIVER === "s3"
+    ? process.env.S3_ENDPOINT ? new URL(process.env.S3_ENDPOINT).origin : "https://*.amazonaws.com"
+    : "";
+  const csp = [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    `connect-src 'self' ${storage}${dev ? " ws:" : ""}`,
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+  ].join("; ");
+
+  const headers = new Headers(request.headers);
+  headers.set("x-nonce", nonce);
+  headers.set("content-security-policy", csp);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set("content-security-policy", csp);
+  return response;
+}
+
+export const config = { matcher: ["/((?!api|_next/static|_next/image|icon.svg).*)"] };

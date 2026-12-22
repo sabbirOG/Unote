@@ -1,0 +1,131 @@
+"use server";
+
+import { and, eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { db, schema } from "@/db";
+import { FILE_TYPES, type FormState } from "@/lib/constants";
+import { slugify } from "@/lib/utils";
+import { getUser } from "../auth";
+import { randomId } from "../crypto";
+import { inspectFile } from "../files";
+import { allow, TOO_MANY } from "../rate-limit";
+import { getSettings } from "../settings";
+import { storage } from "../storage";
+import { go, parse } from "./shared";
+
+const { notes, courses, subjects } = schema;
+
+const optionalId = z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().int().positive().nullable());
+
+const metadata = z.object({
+  title: z.string().trim().min(5, "Use at least 5 characters").max(140),
+  description: z.string().trim().min(20, "Describe the resource in at least 20 characters").max(3000),
+  keywords: z.string().trim().max(200).default(""),
+  courseCode: z.string().trim().toUpperCase().max(20).default(""),
+  subjectId: z.preprocess((v) => Number(v), z.number("Choose a subject").int().positive("Choose a subject")),
+  categoryId: z.preprocess((v) => Number(v), z.number("Choose a category").int().positive("Choose a category")),
+  departmentId: optionalId,
+  universityId: optionalId,
+  semester: z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().int().min(1).max(12).nullable()),
+});
+
+/** Fills in department and course link from the chosen subject and course code. */
+async function resolve<T extends z.infer<typeof metadata>>(data: T) {
+  const [subject] = await db.select().from(subjects).where(eq(subjects.id, data.subjectId));
+  if (!subject) return null;
+  let courseId: number | null = null;
+  if (data.courseCode && data.universityId) {
+    const [course] = await db.select({ id: courses.id }).from(courses)
+      .where(and(eq(courses.code, data.courseCode), eq(courses.universityId, data.universityId)));
+    courseId = course?.id ?? null;
+  }
+  return { ...data, courseId, departmentId: data.departmentId ?? subject.departmentId };
+}
+
+export async function createNote(_: FormState, form: FormData): Promise<FormState> {
+  const user = await getUser();
+  if (!user) return { error: "Your session has expired. Sign in again." };
+  const { data, error } = parse(metadata.extend({
+    fileKey: z.string("Attach a file").min(1, "Attach a file"),
+    fileName: z.string().min(1).max(200),
+    rights: z.literal("on", "Confirm that you may share this material"),
+  }), form);
+  if (error) return error;
+  const ext = data.fileKey.split(".").pop() ?? "";
+  if (!data.fileKey.startsWith(`${user.id}/`) || !(ext in FILE_TYPES)) return { error: "Invalid upload. Attach the file again." };
+  if (!(await allow(`publish:${user.id}`, 20, 3600))) return { error: TOO_MANY };
+
+  const values = await resolve(data);
+  if (!values) return { error: "Choose a valid subject.", fields: { subjectId: "Choose a subject" } };
+
+  const settings = await getSettings();
+  const size = await storage().size(data.fileKey);
+  if (size === null) return { error: "The upload did not finish. Attach the file again." };
+  const bytes = size <= settings.maxUploadMb * 1024 * 1024 ? await storage().read(data.fileKey) : null;
+  const check = bytes ? await inspectFile(bytes, ext) : null;
+  if (!check?.ok) {
+    await storage().remove(data.fileKey);
+    return { error: bytes ? "The file content does not match its type, or the file is damaged." : "The file is too large." };
+  }
+
+  const { rights: _rights, fileName, ...rest } = values;
+  // Store exactly the bytes that were inspected under a key no upload URL was ever issued for,
+  // so the file cannot be swapped after validation or review.
+  const fileKey = `${user.id}/${randomUUID()}.${ext}`;
+  await storage().put(fileKey, bytes!, FILE_TYPES[ext].mime);
+  await storage().remove(data.fileKey);
+  const approved = settings.autoApprove || user.role === "admin";
+  const slug = `${slugify(data.title) || "resource"}-${randomId(6)}`;
+  await db.insert(notes).values({
+    ...rest,
+    slug,
+    ownerId: user.id,
+    fileName: fileName.replace(/[\\/\r\n"]/g, "_"),
+    fileKey,
+    fileExt: ext,
+    fileSize: bytes!.length,
+    pageCount: check.pageCount,
+    status: approved ? "approved" : "pending",
+  });
+  revalidatePath("/", "layout");
+  go(`/notes/${slug}`, approved ? "published" : "submitted");
+  return null;
+}
+
+export async function updateNote(_: FormState, form: FormData): Promise<FormState> {
+  const user = await getUser();
+  if (!user) return { error: "Your session has expired. Sign in again." };
+  const { data, error } = parse(metadata.extend({ id: z.uuid() }), form);
+  if (error) return error;
+  const [note] = await db.select().from(notes).where(eq(notes.id, data.id));
+  if (!note || (note.ownerId !== user.id && user.role !== "admin")) return { error: "You cannot edit this resource." };
+  const values = await resolve(data);
+  if (!values) return { error: "Choose a valid subject." };
+
+  // Owner edits go back through review unless auto-approval is on. A rejected resource is always
+  // reviewed again, so editing cannot undo a moderator's decision.
+  let status = note.status;
+  if (user.role !== "admin") {
+    status = (await getSettings()).autoApprove && note.status !== "rejected" ? note.status : "pending";
+  }
+  const { id, ...rest } = values;
+  await db.update(notes).set({ ...rest, status, rejectionReason: "", updatedAt: new Date() }).where(eq(notes.id, id));
+  revalidatePath("/", "layout");
+  go(`/notes/${note.slug}`, status === "pending" ? "resubmitted" : "saved");
+  return null;
+}
+
+export async function deleteNote(_: FormState, form: FormData): Promise<FormState> {
+  const user = await getUser();
+  const id = z.uuid().safeParse(form.get("id"));
+  if (!user || !id.success) return { error: "Please sign in again." };
+  const [note] = await db.select().from(notes).where(eq(notes.id, id.data));
+  if (!note || (note.ownerId !== user.id && user.role !== "admin")) return { error: "You cannot delete this resource." };
+  await db.delete(notes).where(eq(notes.id, note.id));
+  await storage().remove(note.fileKey).catch((err) => console.error("Could not remove file", err));
+  revalidatePath("/", "layout");
+  go("/dashboard/uploads", "deleted");
+  return null;
+}

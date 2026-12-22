@@ -1,0 +1,58 @@
+import { and, desc, eq, sql } from "drizzle-orm";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { NoteGrid } from "@/components/note-card";
+import { Avatar, EmptyState } from "@/components/ui";
+import { db, schema } from "@/db";
+import { formatCount, formatDate } from "@/lib/utils";
+import { selectCards } from "@/server/queries";
+
+const { profiles, users, universities, departments, notes } = schema;
+type Props = { params: Promise<{ username: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { username } = await params;
+  return { title: `@${username}`, alternates: { canonical: `/u/${username}` } };
+}
+
+export default async function ProfilePage({ params }: Props) {
+  const [person] = await db
+    .select({ id: users.id, name: profiles.displayName, username: profiles.username, bio: profiles.bio, joined: users.createdAt, university: universities.name, department: departments.name })
+    .from(profiles)
+    .innerJoin(users, eq(users.id, profiles.userId))
+    .leftJoin(universities, eq(universities.id, profiles.universityId))
+    .leftJoin(departments, eq(departments.id, profiles.departmentId))
+    .where(and(eq(profiles.username, (await params).username.toLowerCase()), eq(users.status, "active")));
+  if (!person) notFound();
+
+  const mine = and(eq(notes.ownerId, person.id), eq(notes.status, "approved"));
+  const [list, [totals]] = await Promise.all([
+    selectCards().where(mine).orderBy(desc(notes.createdAt)).limit(60),
+    db.select({
+      resources: sql<number>`count(*)::int`,
+      downloads: sql<number>`coalesce(sum(${notes.downloadCount}),0)::int`,
+      likes: sql<number>`coalesce(sum(${notes.likeCount}),0)::int`,
+    }).from(notes).where(mine),
+  ]);
+
+  return (
+    <div className="container-page py-8">
+      <div className="card flex flex-wrap items-center gap-6 p-6">
+        <Avatar name={person.name} className="size-20 text-xl" />
+        <div className="min-w-0 flex-1">
+          <h1 className="text-3xl font-semibold">{person.name}</h1>
+          <p className="text-sm text-muted">@{person.username} · joined {formatDate(person.joined)}</p>
+          {(person.university || person.department) && <p className="mt-1 text-sm">{[person.department, person.university].filter(Boolean).join(", ")}</p>}
+          {person.bio && <p className="mt-2 max-w-xl text-muted">{person.bio}</p>}
+        </div>
+        <dl className="flex gap-8 text-center">
+          {([["Resources", totals.resources], ["Downloads", totals.downloads], ["Appreciations", totals.likes]] as const).map(([l, v]) => (
+            <div key={l} className="flex flex-col-reverse"><dt className="text-xs text-muted">{l}</dt><dd className="font-display text-2xl font-semibold">{formatCount(v)}</dd></div>
+          ))}
+        </dl>
+      </div>
+      <h2 className="mt-10 mb-4 text-2xl font-semibold">Contributions</h2>
+      {list.length ? <NoteGrid notes={list} /> : <EmptyState title="No published resources yet" />}
+    </div>
+  );
+}

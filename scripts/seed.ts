@@ -1,0 +1,108 @@
+/**
+ * npm run db:seed            reference data only (universities, subjects, categories)
+ * npm run db:seed -- --demo  plus sample accounts and resources (never in production)
+ */
+import "./env";
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import { closeDb, db, schema } from "../src/db";
+import { slugify } from "../src/lib/utils";
+import { hashPassword, randomId } from "../src/server/crypto";
+import { storage } from "../src/server/storage";
+import * as data from "./seed-data";
+
+const demo = process.argv.includes("--demo");
+if (demo && (process.env.NODE_ENV === "production" || process.env.DATABASE_URL) && !process.argv.includes("--force")) {
+  throw new Error("Demo data is for local development. Refusing to seed it into an external database.");
+}
+
+async function makePdf(title: string, pages: string[][]) {
+  const pdf = await PDFDocument.create();
+  const body = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  for (const [heading, ...paragraphs] of pages) {
+    const page = pdf.addPage([595, 842]);
+    let y = 780;
+    const write = (text: string, size: number, font = body) => {
+      let line = "";
+      const flush = () => { page.drawText(line, { x: 56, y, size, font, color: rgb(0.09, 0.09, 0.11) }); y -= size * 1.6; line = ""; };
+      for (const word of text.split(" ")) {
+        const next = line ? `${line} ${word}` : word;
+        if (line && font.widthOfTextAtSize(next, size) > 483) flush();
+        line = line ? `${line} ${word}` : word;
+      }
+      flush();
+      y -= 6;
+    };
+    write("UNOTE sample resource", 9);
+    write(title, 17, bold);
+    y -= 12;
+    write(heading, 14, bold);
+    paragraphs.forEach((p) => write(p, 11.5));
+  }
+  return Buffer.from(await pdf.save());
+}
+
+const id = async (table: typeof schema.universities | typeof schema.departments | typeof schema.subjects | typeof schema.categories, slug: string) => {
+  const [row] = await db.select({ id: table.id }).from(table).where(eq(table.slug, slug));
+  return row?.id ?? null;
+};
+
+// Universities are fictional samples, so they are only added with the demo data.
+if (demo) await db.insert(schema.universities).values(data.universities).onConflictDoNothing();
+for (const [name, slug] of data.departments) await db.insert(schema.departments).values({ name, slug }).onConflictDoNothing();
+for (const [name, slug, dept] of data.subjects) {
+  await db.insert(schema.subjects).values({ name, slug, departmentId: await id(schema.departments, dept) }).onConflictDoNothing();
+}
+for (const [name, slug] of data.categories) await db.insert(schema.categories).values({ name, slug }).onConflictDoNothing();
+
+if (demo) {
+  const userIds: string[] = [];
+  const passwordHash = await hashPassword(data.demoPassword);
+  for (const u of data.demoUsers) {
+    let [row] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, u.email));
+    if (!row) {
+      [row] = await db.insert(schema.users).values({ email: u.email, passwordHash, role: u.role }).returning({ id: schema.users.id });
+      await db.insert(schema.profiles).values({ userId: row.id, username: u.username, displayName: u.displayName });
+    }
+    userIds.push(row.id);
+  }
+
+  for (const [i, n] of data.demoNotes.entries()) {
+    const [exists] = await db.select({ id: schema.notes.id }).from(schema.notes).where(eq(schema.notes.title, n.title));
+    if (exists) continue;
+    const owner = userIds[1 + (i % 2)];
+    const bytes = await makePdf(n.title, n.pages);
+    const key = `${owner}/${randomUUID()}.pdf`;
+    await storage().put(key, bytes, "application/pdf");
+    const subjectId = await id(schema.subjects, n.subject);
+    const universityId = await id(schema.universities, n.uni);
+    const [subject] = await db.select().from(schema.subjects).where(eq(schema.subjects.id, subjectId!));
+    await db.insert(schema.courses).values({ code: n.code, title: subject.name, subjectId, universityId }).onConflictDoNothing();
+    await db.insert(schema.notes).values({
+      slug: `${slugify(n.title)}-${randomId(6)}`,
+      ownerId: owner,
+      title: n.title,
+      description: `Sample study material covering ${n.keywords}. Written to demonstrate the UNOTE library.`,
+      keywords: n.keywords,
+      courseCode: n.code,
+      subjectId,
+      departmentId: subject.departmentId,
+      universityId,
+      categoryId: await id(schema.categories, n.category),
+      semester: n.sem,
+      fileKey: key,
+      fileName: `${slugify(n.title)}.pdf`,
+      fileExt: "pdf",
+      fileSize: bytes.length,
+      pageCount: n.pages.length,
+      status: n.status ?? "approved",
+      featured: n.featured ?? false,
+      createdAt: new Date(Date.now() - (data.demoNotes.length - i) * 86_400_000),
+    });
+  }
+}
+
+console.log(demo ? "Seeded reference and demo data." : "Seeded reference data.");
+await closeDb();

@@ -1,0 +1,15 @@
+import type { Metadata } from "next";
+import { ProsePage } from "@/components/prose";
+
+export const metadata: Metadata = { title: "Privacy" };
+
+export default function Privacy() {
+  return (
+    <ProsePage title="Privacy" intro="What this platform stores. The operator should adapt this notice to the laws that apply to them before launch.">
+      <h2>Stored about you</h2>
+      <ul><li>Your email, name, username and profile details.</li><li>A one-way hash of your password, never the password itself.</li><li>Your uploads, reviews, comments, saved items and download history.</li><li>Your network address, briefly, to limit abuse.</li></ul>
+      <h2>Cookies</h2><p>One essential cookie keeps you signed in. There is no advertising or analytics tracking.</p>
+      <h2>Public information</h2><p>Your name, username, profile and published resources are visible to everyone. Your email is not. Quick pads are visible and editable to anyone who has or guesses the address.</p>
+    </ProsePage>
+  );
+}

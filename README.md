@@ -1,0 +1,100 @@
+# UNOTE
+
+A library for academic notes: search, preview, download, review and upload study material, with moderation and an admin dashboard. It also has **quick pads**, shared pages of text at any address (`/pad/study-group`).
+
+## Run locally
+
+Needs Node 20.9 or newer. No database server is required: without `DATABASE_URL` an embedded Postgres is kept in `./.data`.
+
+```bash
+npm install
+npm run db:migrate
+npm run db:seed -- --demo   # sample universities, accounts and resources
+npm run dev                 # http://localhost:3000
+```
+
+Demo sign-ins are listed in `scripts/seed-data.ts`. The embedded database allows one process at a time, so stop the server before running `db:*` or `admin:create`.
+
+Password reset links are printed to the server log in development.
+
+## Stack
+
+Next.js (App Router) · React · TypeScript · Tailwind CSS · Drizzle ORM · PostgreSQL · pdf.js · local disk or S3-compatible storage · Vitest and Playwright.
+
+## Layout
+
+```
+src/app          pages and route handlers (/api/uploads, /api/notes/[id]/file)
+src/components   shared interface pieces
+src/server       auth, storage, queries, rate limiting, server actions
+src/db           schema and connection
+drizzle/         SQL migrations
+scripts/         migrate, seed, create-admin
+tests/           unit (Vitest) and browser workflows (Playwright)
+```
+
+## Database
+
+| Area | Tables |
+| --- | --- |
+| Accounts | `users`, `profiles`, `sessions`, `password_resets` |
+| Taxonomy | `universities`, `departments`, `subjects`, `courses`, `categories` |
+| Resources | `notes` (with a generated full-text search column), `downloads` |
+| Community | `likes`, `bookmarks`, `reviews`, `comments`, `reports` |
+| Operations | `admin_activities`, `settings`, `pads`, `rate_limits` |
+
+Change `src/db/schema.ts`, then `npm run db:generate` and `npm run db:migrate`.
+
+## Deploy
+
+Set these (see `.env.example`):
+
+| Variable | Purpose |
+| --- | --- |
+| `APP_URL` | Public address, used in reset emails and the sitemap |
+| `DATABASE_URL` | PostgreSQL (Neon, Supabase, RDS or your own) |
+| `STORAGE_DRIVER=s3` and `S3_*` | Required on serverless hosts, where local disk does not persist |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Password reset email. Without them no email is sent in production |
+
+Then:
+
+```bash
+npm ci
+npm run db:migrate
+npm run db:seed                                   # departments, subjects, categories
+ADMIN_PASSWORD='at-least-12-chars' npm run admin:create -- you@example.com "Your Name"
+npm run build
+npm start
+```
+
+PowerShell sets the password with `$env:ADMIN_PASSWORD='...'` before the command.
+
+**Vercel:** import the repository, set the variables above, and run the migrate, seed and admin commands once from your machine against the production `DATABASE_URL`.
+
+**Own server:** `STORAGE_DRIVER=local` works if `./.data` is on a disk you back up. Put the app behind a reverse proxy that serves HTTPS (sign-in cookies require it) and sets `X-Real-IP`; rate limits rely on that header.
+
+**Bucket CORS** (for direct browser uploads):
+
+```json
+[{ "AllowedOrigins": ["https://your-domain"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"] }]
+```
+
+## Tests
+
+```bash
+npm run typecheck
+npm test            # unit tests
+npm run test:e2e    # builds the app and drives it in your installed Google Chrome
+```
+
+The browser tests use a throwaway database in `.data/e2e`. To run them against a real Postgres server and bucket, set `E2E_DATABASE_URL`, `E2E_STORAGE=s3` and the `S3_*` variables. Use disposable ones, because the tests write data.
+
+## Known limitations
+
+- No email verification at sign-up.
+- No virus scanning. Uploads are checked for type and size, and moderation is the other safeguard.
+- Word, PowerPoint and Excel files are download-only; PDF, text and Markdown have previews.
+- Search covers titles, descriptions, keywords and metadata, not the text inside files.
+- A file uploaded but never published stays in storage. Add a lifecycle rule or periodic cleanup.
+- Quick pads are public to anyone who has or guesses the address.
+- The terms and privacy pages are starting drafts and need legal review.

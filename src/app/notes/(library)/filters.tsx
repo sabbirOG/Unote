@@ -1,0 +1,76 @@
+"use client";
+
+import { Loader2, Search, SlidersHorizontal } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { FILE_TYPES, SEMESTERS, SORTS } from "@/lib/constants";
+import { cn } from "@/lib/utils";
+import type { NoteFilters, Taxonomy } from "@/server/queries";
+
+export function Filters({ values, taxonomy, sort, children }: {
+  values: NoteFilters; taxonomy: Taxonomy; sort: string; children: React.ReactNode;
+}) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [open, setOpen] = useState(false);
+
+  function apply(form: HTMLFormElement) {
+    const params = new URLSearchParams();
+    for (const [k, v] of new FormData(form)) if (typeof v === "string" && v.trim()) params.set(k, v.trim());
+    start(() => router.push(`/notes${params.size ? `?${params}` : ""}`, { scroll: false }));
+  }
+
+  const select = (name: keyof NoteFilters, label: string, options: Array<[string, string]>) => (
+    <div>
+      <label htmlFor={`f-${name}`} className="label">{label}</label>
+      <select id={`f-${name}`} name={name} className="field" defaultValue={values[name] ?? ""}
+        onChange={(e) => apply(e.currentTarget.form!)}>
+        <option value="">All</option>
+        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+    </div>
+  );
+  const courseCodes = [...new Set(taxonomy.courses.map((c) => c.code))];
+  const active = ["university", "department", "subject", "course", "semester", "category", "type"].filter((k) => values[k as keyof NoteFilters]).length;
+
+  return (
+    <form action="/notes" onSubmit={(e) => { e.preventDefault(); apply(e.currentTarget); }}
+      className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]" role="search">
+      <div className="flex flex-wrap gap-2 lg:col-span-2">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
+          <input type="search" name="q" defaultValue={values.q} className="field pl-9" placeholder="Title, subject, course code, university or keyword" aria-label="Search resources" maxLength={100} />
+        </div>
+        <button className="btn btn-primary" disabled={pending}>{pending && <Loader2 className="size-4 animate-spin" />}Search</button>
+      </div>
+      <aside>
+        <button type="button" className="btn btn-secondary w-full lg:hidden" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <SlidersHorizontal className="size-4" />Filters{active > 0 && ` (${active})`}
+        </button>
+        <div className={cn("mt-3 space-y-3 lg:mt-0 lg:block", !open && "hidden")}>
+          {select("university", "University", taxonomy.universities.map((u) => [u.slug, u.name]))}
+          {select("department", "Department", taxonomy.departments.map((d) => [d.slug, d.name]))}
+          {select("subject", "Subject", taxonomy.subjects.map((s) => [s.slug, s.name]))}
+          {select("course", "Course code", courseCodes.map((c) => [c, c]))}
+          {select("semester", "Semester", SEMESTERS.map((s) => [String(s), `Semester ${s}`]))}
+          {select("category", "Category", taxonomy.categories.map((c) => [c.slug, c.name]))}
+          {select("type", "File type", Object.entries(FILE_TYPES).map(([k, v]) => [k, `${v.label} (.${k})`]))}
+          {(active > 0 || values.q) && <Link href="/notes" className="link inline-block text-sm">Clear all</Link>}
+        </div>
+      </aside>
+      <div className={cn("min-w-0 transition-opacity", pending && "opacity-50")} aria-busy={pending}>
+        <div className="mb-4 flex items-center justify-end gap-2">
+          <label htmlFor="f-sort" className="text-sm text-muted">Sort by</label>
+          <select id="f-sort" name="sort" className="field w-auto py-1.5" value={sort} onChange={(e) => {
+            const form = e.currentTarget.form!;
+            apply(form);
+          }}>
+            {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k} disabled={k === "relevance" && !values.q}>{v}</option>)}
+          </select>
+        </div>
+        {children}
+      </div>
+    </form>
+  );
+}

@@ -1,0 +1,40 @@
+import "@fontsource-variable/fraunces";
+import "@fontsource-variable/inter";
+import "./globals.css";
+import type { Metadata, Viewport } from "next";
+import { Suspense, type ReactNode } from "react";
+import { Footer } from "@/components/footer";
+import { Header } from "@/components/header";
+import { Toaster } from "@/components/toaster";
+import { appUrl } from "@/lib/utils";
+import { getSettings } from "@/server/settings";
+
+export const dynamic = "force-dynamic";
+
+export function generateMetadata(): Metadata {
+  return {
+    metadataBase: new URL(appUrl()),
+    title: { default: "UNOTE — Academic notes, shared well", template: "%s · UNOTE" },
+    description: "Find, preview and share lecture notes, past papers, lab reports and study summaries, organised by university, subject and course.",
+    applicationName: "UNOTE",
+    openGraph: { siteName: "UNOTE", type: "website" },
+  };
+}
+
+export const viewport: Viewport = { themeColor: "#faf9f5", width: "device-width", initialScale: 1 };
+
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const { announcement } = await getSettings();
+  return (
+    <html lang="en">
+      <body className="flex min-h-dvh flex-col">
+        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-ink focus:px-3 focus:py-2 focus:text-white">Skip to content</a>
+        {announcement && <p className="bg-ink px-4 py-2 text-center text-sm text-white">{announcement}</p>}
+        <Header />
+        <main id="main" className="flex-1">{children}</main>
+        <Footer />
+        <Suspense><Toaster /></Suspense>
+      </body>
+    </html>
+  );
+}

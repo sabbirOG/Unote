@@ -1,0 +1,35 @@
+import { desc } from "drizzle-orm";
+import { Trash2 } from "lucide-react";
+import Link from "next/link";
+import { ConfirmAction } from "@/components/confirm";
+import { EmptyState, PageHeader } from "@/components/ui";
+import { db, schema } from "@/db";
+import { formatDate } from "@/lib/utils";
+import { deletePad } from "@/server/actions/admin";
+import { requireAdmin } from "@/server/auth";
+
+export default async function AdminPads() {
+  await requireAdmin();
+  const list = await db.select().from(schema.pads).orderBy(desc(schema.pads.updatedAt)).limit(100);
+  return (
+    <>
+      <PageHeader title="Quick pads" description="Pads are public. Remove any that are abused." />
+      <div className="mt-6">
+        {!list.length ? <EmptyState title="No pads yet" /> : (
+          <ul className="card divide-y divide-line">
+            {list.map((p) => (
+              <li key={p.slug} className="flex items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <Link href={`/pad/${p.slug}`} className="font-medium hover:text-brand">{p.slug}</Link>
+                  <p className="truncate text-sm text-muted">{formatDate(p.updatedAt)} · {p.content.slice(0, 120) || "Empty"}</p>
+                </div>
+                <ConfirmAction action={deletePad} fields={{ slug: p.slug }} trigger={<Trash2 className="size-4" />} triggerLabel={`Delete ${p.slug}`}
+                  title={`Delete ${p.slug}?`} description="The text is removed permanently." confirmLabel="Delete" />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </>
+  );
+}

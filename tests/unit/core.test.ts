@@ -1,0 +1,58 @@
+import { PDFDocument } from "pdf-lib";
+import { describe, expect, it } from "vitest";
+import { safeNext, slugify } from "@/lib/utils";
+import { hashPassword, verifyPassword } from "@/server/crypto";
+import { inspectFile } from "@/server/files";
+import { sameOrigin } from "@/server/http";
+import { canView } from "@/server/queries";
+
+describe("redirect safety", () => {
+  it("keeps local paths", () => expect(safeNext("/notes/abc?x=1")).toBe("/notes/abc?x=1"));
+  it.each(["https://evil.example", "//evil.example", "/\\evil.example", "javascript:alert(1)", "/\t/evil", "", null])(
+    "rejects %s", (value) => expect(safeNext(value)).toBe("/dashboard"));
+});
+
+it("makes URL-safe slugs", () => {
+  expect(slugify("  CSE 2215: Trées & Heaps!! ")).toBe("cse-2215-trees-heaps");
+  expect(slugify("!!!")).toBe("");
+});
+
+it("hashes and verifies passwords", async () => {
+  const hash = await hashPassword("Correct-horse-1");
+  expect(hash).not.toContain("Correct-horse-1");
+  expect(await verifyPassword("Correct-horse-1", hash)).toBe(true);
+  expect(await verifyPassword("wrong", hash)).toBe(false);
+  expect(await verifyPassword("x", "garbage")).toBe(false);
+});
+
+describe("file inspection", () => {
+  it("accepts a real PDF and counts pages", async () => {
+    const pdf = await PDFDocument.create();
+    pdf.addPage();
+    pdf.addPage();
+    expect(await inspectFile(Buffer.from(await pdf.save()), "pdf")).toEqual({ ok: true, pageCount: 2 });
+  });
+  it.each([
+    ["pdf", Buffer.from("<html><script>alert(1)</script>")],
+    ["docx", Buffer.from("PK\u0003\u0004 not really a document")],
+    ["txt", Buffer.from([0x4d, 0x5a, 0x00, 0x01])],
+    ["txt", Buffer.from([0xff, 0xfe, 0xfd])],
+    ["exe", Buffer.from("MZ")],
+    ["pdf", Buffer.alloc(0)],
+  ])("rejects a disguised .%s", async (ext, data) => expect((await inspectFile(data, ext)).ok).toBe(false));
+});
+
+it("hides unpublished notes from strangers", () => {
+  const note = { status: "pending", ownerId: "a" };
+  expect(canView(note, null)).toBe(false);
+  expect(canView(note, { id: "b", role: "user" })).toBe(false);
+  expect(canView(note, { id: "a", role: "user" })).toBe(true);
+  expect(canView(note, { id: "b", role: "admin" })).toBe(true);
+});
+
+it("compares request origins", () => {
+  const request = (origin?: string) => new Request("http://localhost/api", { headers: { host: "localhost", ...(origin ? { origin } : {}) } });
+  expect(sameOrigin(request("http://localhost"))).toBe(true);
+  expect(sameOrigin(request("http://evil.example"))).toBe(false);
+  expect(sameOrigin(request())).toBe(false);
+});
