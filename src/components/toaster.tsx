@@ -55,7 +55,7 @@ export function Toaster() {
 
   return (
     // Only the dismiss button takes clicks, so a message never blocks the page behind it.
-    <div className="pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center gap-2 p-4" aria-live="polite" role="status">
+    <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:left-auto sm:items-end" aria-live="polite" role="status">
       {items.map((t) => (
         <div key={t.id} className="rise flex w-fit max-w-sm items-start gap-3 rounded-2xl bg-ink px-4 py-3 text-sm text-white shadow-lg">
           {t.tone === "success"
