@@ -11,9 +11,11 @@ import { PdfViewer } from "@/components/pdf-viewer";
 import { RatingInput } from "@/components/rating-input";
 import { Reactions, ShareButton } from "@/components/reactions";
 import { ReportDialog } from "@/components/report-dialog";
+import { Breadcrumbs, JsonLd } from "@/components/seo";
 import { Avatar, Stars, StatusBadge } from "@/components/ui";
 import { db, schema } from "@/db";
 import { FILE_TYPES } from "@/lib/constants";
+import { courseSlug, noteJsonLd, noteTitle, pageMeta } from "@/lib/seo";
 import { formatBytes, formatDate, plural } from "@/lib/utils";
 import { addComment, deleteComment, deleteReview, saveReview } from "@/server/actions/community";
 import { deleteNote } from "@/server/actions/notes";
@@ -28,13 +30,7 @@ type Props = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const row = await getNoteBySlug((await params).slug);
   if (!row || row.note.status !== "approved") return { title: "Resource", robots: { index: false } };
-  const description = row.note.description.slice(0, 160);
-  return {
-    title: row.note.title,
-    description,
-    alternates: { canonical: `/notes/${row.note.slug}` },
-    openGraph: { title: row.note.title, description, type: "article" },
-  };
+  return pageMeta({ title: noteTitle(row.note, row.university), description: row.note.description, path: `/notes/${row.note.slug}`, type: "article", ownImage: true });
 }
 
 export default async function NotePage({ params }: Props) {
@@ -66,8 +62,10 @@ export default async function NotePage({ params }: Props) {
       .where(and(eq(notes.status, "approved"), ne(notes.id, note.id), or(
         note.subjectId ? eq(notes.subjectId, note.subjectId) : undefined,
         note.courseCode ? eq(notes.courseCode, note.courseCode) : undefined,
+        note.universityId ? eq(notes.universityId, note.universityId) : undefined,
       )))
-      .orderBy(desc(notes.downloadCount)).limit(3),
+      // Same course first, then same subject, then the rest of the university.
+      .orderBy(sql`(case when ${notes.courseCode} <> '' and ${notes.courseCode} = ${note.courseCode} then 2 else 0 end) + (case when ${notes.subjectId} = ${note.subjectId} then 1 else 0 end) desc`, desc(notes.downloadCount)).limit(3),
     (note.fileExt === "txt" || note.fileExt === "md") && !mustSignIn
       ? storage().read(note.fileKey).then((b) => b.toString("utf8").slice(0, 20_000), () => null)
       : null,
@@ -78,8 +76,8 @@ export default async function NotePage({ params }: Props) {
   const meta: Array<[string, string | null | undefined, string?]> = [
     ["University", university?.name, university ? `/universities/${university.slug}` : undefined],
     ["Department", department?.name, department ? `/notes?department=${department.slug}` : undefined],
-    ["Subject", subject?.name, subject ? `/notes?subject=${subject.slug}` : undefined],
-    ["Course", [note.courseCode, course?.title].filter(Boolean).join(" — "), note.courseCode ? `/notes?course=${encodeURIComponent(note.courseCode)}` : undefined],
+    ["Subject", subject?.name, subject ? `/subjects/${subject.slug}` : undefined],
+    ["Course", [note.courseCode, course?.title].filter(Boolean).join(" — "), approved && courseSlug(note.courseCode) ? `/courses/${courseSlug(note.courseCode)}` : undefined],
     ["Semester", note.semester ? String(note.semester) : null],
     ["Category", category?.name, category ? `/notes?category=${category.slug}` : undefined],
     ["File", `${FILE_TYPES[note.fileExt]?.label} · ${formatBytes(note.fileSize)}${note.pageCount ? ` · ${plural(note.pageCount, "page")}` : ""}`],
@@ -88,10 +86,8 @@ export default async function NotePage({ params }: Props) {
 
   return (
     <div className="container-page py-8">
-      <nav aria-label="Breadcrumb" className="mb-4 text-sm text-muted">
-        <Link href="/notes" className="hover:text-ink">Library</Link>
-        {subject && <> <span aria-hidden>/</span> <Link href={`/notes?subject=${subject.slug}`} className="hover:text-ink">{subject.name}</Link></>}
-      </nav>
+      <Breadcrumbs trail={[{ name: "Library", href: "/notes" }, ...(subject ? [{ name: subject.name, href: `/subjects/${subject.slug}` }] : []), { name: note.title, href: `/notes/${note.slug}` }]} />
+      {approved && <JsonLd data={noteJsonLd(note, { author: author.displayName, username: author.username, subject: subject?.name, university: university?.name, category: category?.name })} />}
 
       {!approved && (
         <div className="card mb-6 flex flex-wrap items-center gap-3 border-marker bg-marker/10 p-4 text-sm">

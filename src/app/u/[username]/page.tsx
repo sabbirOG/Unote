@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { NoteGrid } from "@/components/note-card";
 import { Avatar, EmptyState } from "@/components/ui";
 import { db, schema } from "@/db";
+import { pageMeta } from "@/lib/seo";
 import { formatCount, formatDate } from "@/lib/utils";
 import { selectCards } from "@/server/queries";
 
@@ -12,7 +13,15 @@ type Props = { params: Promise<{ username: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { username } = await params;
-  return { title: `@${username}`, alternates: { canonical: `/u/${username}` } };
+  const [person] = await db.select({ name: profiles.displayName, university: universities.name, total: sql<number>`(select count(*)::int from ${notes} where ${notes.ownerId} = ${profiles.userId} and ${notes.status} = 'approved')` })
+    .from(profiles).leftJoin(universities, eq(universities.id, profiles.universityId)).where(eq(profiles.username, username.toLowerCase()));
+  if (!person) return { title: "Profile", robots: { index: false } };
+  return pageMeta({
+    title: `Notes by ${person.name} (@${username.toLowerCase()})`,
+    description: `Study material shared by ${person.name}${person.university ? ` of ${person.university}` : ""} on NotesforNotes.`,
+    path: `/u/${username.toLowerCase()}`,
+    index: person.total > 0,
+  });
 }
 
 export default async function ProfilePage({ params }: Props) {

@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { pageMeta } from "@/lib/seo";
 import { getUser } from "@/server/auth";
 import { universityCounts } from "@/server/queries";
 import { UniversityList } from "./list";
 
-export const metadata: Metadata = { title: "Universities", description: "Find notes shared by students of your university.", alternates: { canonical: "/universities" } };
+export const metadata: Metadata = pageMeta({ title: "University notes in Bangladesh", description: "Find free lecture notes and past papers from your university: BUET, DU, UIU, NSU, BRAC and more than 180 others in Bangladesh.", path: "/universities" });
 
 export default async function UniversitiesPage() {
   const [list, user] = await Promise.all([universityCounts(), getUser()]);

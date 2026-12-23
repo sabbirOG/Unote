@@ -7,6 +7,7 @@ import { db, schema } from "@/db";
 import { HARD_MAX_UPLOAD_MB, type FormState } from "@/lib/constants";
 import { slugify } from "@/lib/utils";
 import { getUser } from "../auth";
+import { announce } from "../seo";
 import { storage } from "../storage";
 import { isUniqueViolation, parse } from "./shared";
 
@@ -39,6 +40,7 @@ export async function moderateNote(_: FormState, form: FormData): Promise<FormSt
     await storage().remove(note.fileKey).catch((err) => console.error("Could not remove file", err));
   } else if (data.op === "approve") {
     await db.update(notes).set({ status: "approved", rejectionReason: "" }).where(eq(notes.id, note.id));
+    announce(note);
   } else if (data.op === "reject") {
     if (data.reason.length < 3) return { error: "Give the uploader a short reason." };
     await db.update(notes).set({ status: "rejected", rejectionReason: data.reason, featured: false }).where(eq(notes.id, note.id));

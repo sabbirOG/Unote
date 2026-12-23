@@ -11,7 +11,7 @@ import { getUser } from "@/server/auth";
 import { getTaxonomy } from "@/server/queries";
 import { getSettings } from "@/server/settings";
 
-export const metadata: Metadata = { title: "Create an account" };
+export const metadata: Metadata = { title: "Create an account", robots: { index: false } };
 
 export default async function RegisterPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const next = safeNext((await searchParams).next);

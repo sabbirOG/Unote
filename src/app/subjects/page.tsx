@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EmptyState, PageHeader } from "@/components/ui";
+import { pageMeta } from "@/lib/seo";
 import { departmentCounts, subjectCounts } from "@/server/queries";
 
-export const metadata: Metadata = { title: "Subjects and departments", alternates: { canonical: "/subjects" } };
+export const metadata: Metadata = pageMeta({ title: "Notes by subject and department", description: "Browse free university notes by subject: computer science, electrical engineering, business, mathematics, physics and more.", path: "/subjects" });
 
 export default async function SubjectsPage() {
   const [departments, subjects] = await Promise.all([departmentCounts(), subjectCounts()]);
@@ -23,7 +24,7 @@ export default async function SubjectsPage() {
             </div>
             <ul className="mt-3 flex flex-wrap gap-2">
               {d.subjects.map((s) => (
-                <li key={s.slug}><Link href={`/notes?subject=${s.slug}`} className="btn btn-secondary btn-sm font-medium">{s.name}<span className="text-muted">{s.count}</span></Link></li>
+                <li key={s.slug}><Link href={`/subjects/${s.slug}`} className="btn btn-secondary btn-sm font-medium">{s.name}<span className="text-muted">{s.count}</span></Link></li>
               ))}
             </ul>
           </section>

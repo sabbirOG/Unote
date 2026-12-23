@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { ProsePage } from "@/components/prose";
 
-export const metadata: Metadata = { title: "About" };
+export const metadata: Metadata = { title: "About", description: "NotesforNotes is a free library of study material written and shared by university students in Bangladesh.", alternates: { canonical: "/about" } };
 
 export default function About() {
   return (

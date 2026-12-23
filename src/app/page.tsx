@@ -1,9 +1,12 @@
 import { and, desc, eq } from "drizzle-orm";
 import { ArrowRight, Check, Search } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { NoteGrid } from "@/components/note-card";
+import { JsonLd } from "@/components/seo";
 import { ToolCards } from "@/components/tool-cards";
 import { db, schema } from "@/db";
+import { absolute, pageMeta, SITE } from "@/lib/seo";
 import { formatCount } from "@/lib/utils";
 import { departmentCounts, platformStats, selectCards, subjectCounts, universityCounts } from "@/server/queries";
 import { getTaxonomy } from "@/server/queries";
@@ -19,6 +22,11 @@ function SectionTitle({ title, href, link }: { title: string; href?: string; lin
     </div>
   );
 }
+
+const TITLE = "Free university lecture notes and past papers in Bangladesh";
+const DESCRIPTION = "Find, preview and share free lecture notes, past papers and summaries by university, subject and course code. Write your own in the browser.";
+
+export const metadata: Metadata = { ...pageMeta({ title: TITLE, description: DESCRIPTION, path: "/" }), title: { absolute: `${TITLE} · ${SITE}` } };
 
 export default async function HomePage() {
   const approved = eq(notes.status, "approved");
@@ -38,9 +46,13 @@ export default async function HomePage() {
 
   return (
     <>
+      <JsonLd data={{ "@context": "https://schema.org", "@graph": [
+        { "@type": "Organization", "@id": absolute("/#organization"), name: SITE, url: absolute("/"), logo: absolute("/icon.svg") },
+        { "@type": "WebSite", "@id": absolute("/#website"), name: SITE, url: absolute("/"), description: DESCRIPTION, inLanguage: "en", publisher: { "@id": absolute("/#organization") } },
+      ] }} />
       <div className="container-page pt-6">
-        {/* Mirrors the footer panel, with search in place of its button. */}
-        <section className="panel rise overflow-hidden text-center">
+        {/* Mirrors the footer panel, with search in place of its button. No fade: it would delay the first thing people see. */}
+        <section className="panel overflow-hidden text-center">
           <div className="px-4 pt-16 sm:pt-28">
             <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-6xl">Good notes deserve a second reader.</h1>
             <p className="mx-auto mt-5 max-w-2xl text-balance text-muted sm:text-lg">Find lecture notes, past papers and summaries for your course.</p>
@@ -93,7 +105,7 @@ export default async function HomePage() {
             <ul className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {popular.map((s) => (
                 <li key={s.slug}>
-                  <Link href={`/notes?subject=${s.slug}`} className="card flex h-full flex-col p-5 transition-colors hover:border-marker hover:bg-brand-soft">
+                  <Link href={`/subjects/${s.slug}`} className="card flex h-full flex-col p-5 transition-colors hover:border-marker hover:bg-brand-soft">
                     <span className="font-semibold">{s.name}</span>
                     <span className="text-sm text-muted">{s.count} resource{s.count !== 1 && "s"}</span>
                   </Link>

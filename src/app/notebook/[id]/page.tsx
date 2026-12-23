@@ -6,10 +6,12 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { z } from "zod";
 import { ConfirmAction } from "@/components/confirm";
+import { Breadcrumbs } from "@/components/seo";
 import { DownloadNotebook } from "@/components/notebook/downloads";
 import { NotebookEditor } from "@/components/notebook/editor";
 import { PagePreview } from "@/components/notebook/preview";
 import { db, schema } from "@/db";
+import { pageMeta } from "@/lib/seo";
 import { plural } from "@/lib/utils";
 import { deleteNotebook } from "@/server/actions/notebook";
 import { getUser } from "@/server/auth";
@@ -28,7 +30,9 @@ const load = cache(async (id: string) => {
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const book = await load((await params).id);
-  return { title: book?.title ?? "Notebook" };
+  if (!book) return { title: "Notebook", robots: { index: false } };
+  const typed = book.pages.flat().flatMap((item) => ("text" in item && typeof item.text === "string" ? [item.text] : [])).join(" ");
+  return pageMeta({ title: `${book.title} — notebook`, description: `A ${book.pages.length}-page notebook by ${book.author}. ${typed}`, path: `/notebook/${book.id}`, type: "article" });
 }
 
 export default async function NotebookPage({ params }: { params: Promise<{ id: string }> }) {
@@ -43,7 +47,7 @@ export default async function NotebookPage({ params }: { params: Promise<{ id: s
 
   return (
     <div className="container-page py-6">
-      <p className="text-sm"><Link href="/notebook" className="text-muted hover:text-ink">Notebook</Link> <span className="text-muted">/</span></p>
+      <Breadcrumbs trail={[{ name: "Notebooks", href: "/notebook" }, { name: book.title, href: `/notebook/${book.id}` }]} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold break-words">{book.title}</h1>

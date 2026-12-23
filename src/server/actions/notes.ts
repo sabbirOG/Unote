@@ -11,6 +11,7 @@ import { getUser } from "../auth";
 import { randomId } from "../crypto";
 import { inspectFile } from "../files";
 import { allow, TOO_MANY } from "../rate-limit";
+import { announce } from "../seo";
 import { getSettings } from "../settings";
 import { storage } from "../storage";
 import { joinUniversity, universityExists } from "../universities";
@@ -93,6 +94,7 @@ export async function createNote(_: FormState, form: FormData): Promise<FormStat
     status: approved ? "approved" : "pending",
   });
   if (!user.universityId && data.universityId && user.role !== "admin") await joinUniversity(user.id, data.universityId);
+  if (approved) announce({ slug, courseCode: data.courseCode });
   revalidatePath("/", "layout");
   go(`/notes/${slug}`, approved ? "published" : "submitted");
   return null;
