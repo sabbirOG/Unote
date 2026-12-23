@@ -1,61 +1,104 @@
 "use client";
 
-import { Check, CircleAlert, Download, Loader2 } from "lucide-react";
+import { Check, CircleAlert, Download, Globe, Loader2, Lock } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ShareButton } from "@/components/reactions";
 import { UNOTE_MAX_CHARS } from "@/lib/constants";
 import { mergeText, moveCaret } from "@/lib/merge";
-import { readShare, saveShare, type Share } from "@/server/actions/unote";
+import { isPrivate, KEY_LENGTH, KEY_LETTERS, pageName, privateSlug, type SaveResult, type Share } from "@/lib/unote";
+import { toast } from "@/components/toaster";
+import { rememberPage } from "../recent";
 
-type Status = "saved" | "editing" | "saving" | "conflict" | "error";
+type Status = "saved" | "saving" | "conflict" | "error" | "paused";
 
-// How soon typing is sent, and how often other people's typing is fetched.
-const SAVE_MS = 500;
-const POLL_MS = 1200;
+/** The shortest gap between two saves, so typing streams out without a request for every key. */
+const SEND_MS = 120;
+/** After this long without any change, check now and then instead of keeping a request open. */
+const IDLE_MS = 2 * 60_000;
+/** A page left open and untouched stops checking, so it does not use up the site's free hosting. */
+const PAUSE_MS = 10 * 60_000;
+
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const count = (n: number) => `${n.toLocaleString("en")} / ${UNOTE_MAX_CHARS.toLocaleString("en")} characters · anyone with the link can edit`;
+const TEXT = "field h-[60vh] min-h-60 p-5 leading-7 [scrollbar-gutter:stable] whitespace-pre-wrap break-words";
 
 export function ShareEditor({ slug, initial }: { slug: string; initial: Share }) {
-  const [text, setText] = useState(initial.content);
+  const router = useRouter();
+  const hidden = isPrivate(slug);
   const [status, setStatus] = useState<Status>("saved");
   const [message, setMessage] = useState("");
+  const [empty, setEmpty] = useState(!initial.content);
+  /** Where the other writer's cursor is. */
+  const [peer, setPeer] = useState<number | null>(null);
+
+  // The text box keeps its own text. Re-rendering on every key is what made typing lag on phones.
+  const area = useRef<HTMLTextAreaElement>(null);
+  const ghost = useRef<HTMLDivElement>(null);
+  const counter = useRef<HTMLParagraphElement>(null);
+  const [me] = useState(() => Math.random().toString(36).slice(2).padEnd(10, "0"));
   const latest = useRef(initial.content);
   const synced = useRef(initial.content);
   const revision = useRef(initial.revision);
   const saving = useRef(false);
   const composing = useRef(false);
   const theirs = useRef<Share | null>(null);
+  const sentAt = useRef(0);
+  const changedAt = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const area = useRef<HTMLTextAreaElement>(null);
-  const caret = useRef<[number, number] | null>(null);
+  const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const peerTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const noteText = useCallback((next: string) => {
+    latest.current = next;
+    if (counter.current) counter.current.textContent = count(next.length);
+    setEmpty(!next);
+  }, []);
 
   const show = useCallback((next: string) => {
     const el = area.current;
-    if (el && document.activeElement === el) {
-      caret.current = [moveCaret(el.value, next, el.selectionStart), moveCaret(el.value, next, el.selectionEnd)];
+    if (el && el.value !== next) {
+      const focused = document.activeElement === el;
+      const [start, end, top] = [moveCaret(el.value, next, el.selectionStart), moveCaret(el.value, next, el.selectionEnd), el.scrollTop];
+      el.value = next;
+      if (focused) el.setSelectionRange(start, end);
+      el.scrollTop = top;
     }
-    latest.current = next;
-    setText(next);
+    noteText(next);
+  }, [noteText]);
+
+  // "Saved" only after a short pause, so the label does not blink between keys.
+  const saved = useCallback(() => {
+    clearTimeout(settle.current);
+    settle.current = setTimeout(() => latest.current === synced.current && setStatus("saved"), 600);
   }, []);
 
-  // Replacing the text would otherwise throw the cursor to the end.
-  useLayoutEffect(() => {
-    if (caret.current) area.current?.setSelectionRange(...caret.current);
-    caret.current = null;
-  }, [text]);
+  const showPeer = useCallback((position: number | null) => {
+    clearTimeout(peerTimer.current);
+    setPeer(position);
+    if (position !== null) peerTimer.current = setTimeout(() => setPeer(null), 8000);
+  }, []);
 
   /** Fold someone else's version into ours. */
   const receive = useCallback((remote: Share) => {
-    // Changing the text under a half-typed character breaks input methods; try again on the next round.
-    if (composing.current) return;
+    changedAt.current = Date.now();
     if (remote.revision === 0) {
       // Removed by a moderator: do not put it back from this tab.
       revision.current = 0;
       synced.current = "";
       show("");
+      showPeer(null);
       setStatus("saved");
       return;
     }
     if (remote.revision <= revision.current) return;
+    // Our own earlier save whose reply never arrived: nothing to merge.
+    if (remote.writer?.id === me) {
+      revision.current = remote.revision;
+      synced.current = remote.content;
+      return;
+    }
     const merged = mergeText(synced.current, latest.current, remote.content);
     if (!merged.clean) {
       theirs.current = remote;
@@ -65,25 +108,33 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
     revision.current = remote.revision;
     synced.current = remote.content;
     show(merged.text);
-    setStatus(merged.text === remote.content ? "saved" : "editing");
-  }, [show]);
+    if (remote.writer) showPeer(moveCaret(remote.content, merged.text, remote.writer.caret));
+    if (merged.text === remote.content) saved();
+  }, [me, show, showPeer, saved]);
 
   const save = useCallback(async function run() {
     clearTimeout(timer.current);
     timer.current = undefined;
     if (saving.current || theirs.current || latest.current === synced.current) return;
     saving.current = true;
-    setStatus("saving");
+    sentAt.current = Date.now();
     const sending = latest.current;
     let failed = false;
     try {
-      const result = await saveShare(slug, sending, revision.current);
+      const response = await fetch(`/api/unote/${slug}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: sending, base: revision.current, writer: { id: me, caret: area.current?.selectionStart ?? sending.length } }),
+      });
+      const result = (await response.json()) as SaveResult;
       if (result.status === "saved") {
         synced.current = sending;
         revision.current = result.revision;
-        setStatus(latest.current === sending ? "saved" : "editing");
+        saved();
       } else if (result.status === "conflict") {
-        receive(result);
+        // Changing the text under a half-typed character breaks input methods; the next save tries again.
+        if (composing.current) await sleep(200);
+        else receive(result);
       } else {
         failed = true;
         setMessage(result.message);
@@ -96,36 +147,94 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
     } finally {
       saving.current = false;
     }
-    // Anything typed or merged while the request was in flight still needs saving. Failures wait for the next poll.
-    if (!failed && !theirs.current && latest.current !== synced.current) timer.current ??= setTimeout(run, SAVE_MS);
-  }, [slug, receive]);
+    // Anything typed or merged while the request was in flight goes out next. Failures wait a moment.
+    if (!theirs.current && latest.current !== synced.current) timer.current ??= setTimeout(run, failed ? 2000 : SEND_MS);
+  }, [slug, me, receive, saved]);
 
   function change(value: string) {
-    setText(value);
-    latest.current = value;
-    if (!theirs.current) setStatus("editing");
+    changedAt.current = Date.now();
+    // Keep their cursor on the same words when we type above it.
+    if (peer !== null) setPeer(moveCaret(latest.current, value, peer));
+    noteText(value);
+    clearTimeout(settle.current);
+    if (!theirs.current) setStatus("saving");
     // Not reset on each keystroke, so others see the text while you are still typing.
-    timer.current ??= setTimeout(save, SAVE_MS);
+    timer.current ??= setTimeout(save, Math.max(0, SEND_MS - (Date.now() - sentAt.current)));
   }
 
+  // Waits for other people's changes.
   useEffect(() => {
-    const poll = setInterval(async () => {
-      if (document.hidden || saving.current || theirs.current) return;
-      if (latest.current !== synced.current) return void save();
-      const remote = await readShare(slug, revision.current).catch(() => null);
-      if (remote) {
-        receive(remote);
-        if (latest.current !== synced.current) void save();
+    let alive = true;
+    let request: AbortController | null = null;
+    async function listen() {
+      // Lets the page finish loading before a request is left open.
+      await sleep(900);
+      while (alive) {
+        if (document.hidden || saving.current || theirs.current || composing.current) { await sleep(150); continue; }
+        if (latest.current !== synced.current) { void save(); await sleep(150); continue; }
+        const quiet = Date.now() - changedAt.current;
+        if (quiet > PAUSE_MS) { setStatus("paused"); await sleep(500); continue; }
+        const idle = quiet > IDLE_MS;
+        // Checked in short steps, so coming back to the page is noticed at once.
+        for (let i = 0; idle && i < 20 && alive && Date.now() - changedAt.current > IDLE_MS; i++) await sleep(500);
+        request = new AbortController();
+        try {
+          const response = await fetch(`/api/unote/${slug}?rev=${revision.current}${idle ? "&now" : ""}`, { signal: request.signal, cache: "no-store" });
+          if (response.status === 200) {
+            const remote = (await response.json()) as Share;
+            // While our own save is on its way, its reply settles what the page holds.
+            if (alive && !saving.current && !composing.current) receive(remote);
+            if (latest.current !== synced.current) void save();
+          } else if (!response.ok) await sleep(3000);
+        } catch {
+          if (alive && !request.signal.aborted) await sleep(2000);
+        }
       }
-    }, POLL_MS);
+    }
+    const wake = () => {
+      if (Date.now() - changedAt.current <= IDLE_MS) return;
+      changedAt.current = Date.now();
+      setStatus((s) => (s === "paused" ? "saved" : s));
+    };
+    changedAt.current = Date.now();
+    void listen();
+    const visibility = () => {
+      if (document.hidden) { request?.abort(); void save(); } else wake();
+    };
     const warn = (e: BeforeUnloadEvent) => latest.current !== synced.current && e.preventDefault();
+    const activity = ["pointerdown", "pointermove", "keydown", "focus"] as const;
+    for (const name of activity) window.addEventListener(name, wake, { passive: true });
+    document.addEventListener("visibilitychange", visibility);
     window.addEventListener("beforeunload", warn);
     return () => {
-      clearInterval(poll);
+      alive = false;
+      request?.abort();
+      for (const name of activity) window.removeEventListener(name, wake);
+      document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("beforeunload", warn);
       void save();
     };
   }, [slug, save, receive]);
+
+  useEffect(() => { if (hidden) rememberPage(slug); }, [hidden, slug]);
+
+  async function copyToPrivate() {
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(KEY_LENGTH)), (b) => KEY_LETTERS[b % 32]).join("");
+    const target = privateSlug(slug, key);
+    const response = await fetch(`/api/unote/${target}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: latest.current, base: 0, writer: { id: me, caret: 0 } }),
+    }).catch(() => null);
+    if (!response?.ok) return toast("Could not make a private copy. Try again.", "error");
+    toast("This is your private copy. The public page still has the old text, so clear it if you need to.");
+    router.push(`/unote/${target}`);
+  }
+
+  // The layer that draws their cursor scrolls with the text.
+  useLayoutEffect(() => {
+    if (ghost.current && area.current) ghost.current.scrollTop = area.current.scrollTop;
+  }, [peer]);
 
   function resolve(keepMine: boolean) {
     const other = theirs.current!;
@@ -133,7 +242,7 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
     revision.current = other.revision;
     synced.current = other.content;
     if (keepMine) {
-      setStatus("editing");
+      setStatus("saving");
       void save();
     } else {
       show(other.content);
@@ -146,20 +255,28 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm"><Link href="/unote" className="text-muted hover:text-ink">Unote</Link> <span className="text-muted">/</span></p>
-          <h1 className="truncate text-2xl font-semibold">{slug}</h1>
+          <h1 className="truncate text-2xl font-semibold">{pageName(slug)}</h1>
         </div>
         <p className="flex items-center gap-1.5 text-sm text-muted" role="status">
-          {status === "saving" ? <Loader2 className="size-4 animate-spin" /> : status === "saved" ? <Check className="size-4 text-success" /> : status !== "editing" && <CircleAlert className="size-4 text-danger" />}
-          {{ saved: "Saved", editing: "Editing…", saving: "Saving…", conflict: "Changed elsewhere", error: message }[status]}
+          {status === "saving" ? <Loader2 className="size-4 animate-spin" /> : status === "saved" || status === "paused" ? <Check className="size-4 text-success" /> : <CircleAlert className="size-4 text-danger" />}
+          {{ saved: "Saved", saving: "Saving…", conflict: "Changed elsewhere", error: message, paused: "Paused. Tap to continue." }[status]}
         </p>
         <ShareButton label="Copy link" />
-        <button className="btn btn-secondary" disabled={!text} onClick={() => {
+        <button className="btn btn-secondary" disabled={empty} onClick={() => {
           const a = document.createElement("a");
-          a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-          a.download = `${slug}.txt`;
+          a.href = URL.createObjectURL(new Blob([latest.current], { type: "text/plain;charset=utf-8" }));
+          a.download = `${pageName(slug)}.txt`;
           a.click();
           URL.revokeObjectURL(a.href);
         }}><Download className="size-4" />.txt</button>
+      </div>
+      <div className={hidden ? "flex items-center gap-2 text-sm text-muted" : "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-brand-soft px-4 py-2.5 text-sm"}>
+        {hidden
+          ? <><Lock className="size-4 shrink-0" aria-hidden />Private link. Only people you give it to can open this page.</>
+          : <>
+            <span className="flex min-w-0 flex-1 items-center gap-2"><Globe className="size-4 shrink-0" aria-hidden />Public page. Anyone who guesses the name “{slug}” can read and change it.</span>
+            <button type="button" className="btn btn-dark btn-sm" onClick={() => void copyToPrivate()}><Lock className="size-4" />Make a private copy</button>
+          </>}
       </div>
       {status === "conflict" && (
         <div role="alert" className="card flex flex-wrap items-center gap-3 border-marker bg-marker/10 p-3 text-sm">
@@ -168,19 +285,32 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
           <button className="btn btn-dark btn-sm" onClick={() => resolve(true)}>Keep mine</button>
         </div>
       )}
-      <textarea
-        ref={area}
-        value={text}
-        onCompositionStart={() => { composing.current = true; }}
-        onCompositionEnd={() => { composing.current = false; }}
-        onChange={(e) => change(e.target.value)}
-        maxLength={UNOTE_MAX_CHARS}
-        aria-label="Page text"
-        placeholder="Type or paste here…"
-        className="field min-h-[60vh] resize-y p-5 leading-7"
-        style={{ backgroundAttachment: "local" }}
-      />
-      <p className="text-right text-xs text-muted tabular-nums">{text.length.toLocaleString("en")} / {UNOTE_MAX_CHARS.toLocaleString("en")} characters · anyone with this link can edit</p>
+      <div className="relative">
+        <textarea
+          ref={area}
+          defaultValue={initial.content}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { composing.current = false; }}
+          onChange={(e) => change(e.target.value)}
+          onScroll={(e) => { if (ghost.current) ghost.current.scrollTop = e.currentTarget.scrollTop; }}
+          maxLength={UNOTE_MAX_CHARS}
+          aria-label="Page text"
+          placeholder="Type or paste here…"
+          className={`${TEXT} block w-full resize-none`}
+        />
+        {peer !== null && (
+          // A see-through copy of the text, used only to place the other person's cursor.
+          <div ref={ghost} aria-hidden className={`${TEXT} pointer-events-none absolute inset-0 overflow-hidden border-transparent bg-transparent text-transparent`}>
+            {latest.current.slice(0, peer)}
+            <span data-testid="peer-caret" className="relative">
+              <span className="caret-blink absolute top-0 -left-px h-[1.3em] w-0.5 bg-[#f59300]" />
+              <span className="absolute -top-4 -left-px rounded-full rounded-bl-none bg-[#f59300] px-1.5 text-[0.625rem] leading-4 font-bold whitespace-nowrap text-white">typing</span>
+            </span>
+            {latest.current.slice(peer)}
+          </div>
+        )}
+      </div>
+      <p ref={counter} className="text-right text-xs text-muted tabular-nums">{count(initial.content.length)}</p>
     </div>
   );
 }

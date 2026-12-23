@@ -5,6 +5,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import type { NotebookPage } from "../lib/notebook";
+import type { Writer } from "../lib/unote";
 
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -197,6 +198,7 @@ export const pads = pgTable("pads", {
   slug: text("slug").primaryKey(),
   content: text("content").notNull().default(""),
   revision: integer("revision").notNull().default(0),
+  writer: jsonb("writer").$type<Writer>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

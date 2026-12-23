@@ -1,3 +1,4 @@
+import { cleanName, isPrivate, pageName, privateSlug } from "../../src/lib/unote";
 import { matchUniversities } from "../../src/lib/match";
 import { universities } from "../../scripts/universities";
 import { smartEdit } from "../../src/components/notebook/code-keys";
@@ -149,5 +150,23 @@ describe("University search", () => {
     expect(names("technology rajshahi")).toContain("Rajshahi University of Engineering and Technology");
     expect(names("no such place")).toEqual([]);
     expect(names("  ")).toHaveLength(list.length);
+  });
+});
+
+describe("Private Unote links", () => {
+  const key = "abcdefgh23456789";
+  it("keeps the name readable and adds a key nobody can guess", () => {
+    const slug = privateSlug("Arif Hossain", key);
+    expect(slug).toBe(`arif-hossain--${key}`);
+    expect(isPrivate(slug)).toBe(true);
+    expect(pageName(slug)).toBe("arif-hossain");
+    expect(slug).toMatch(/^[a-z0-9][a-z0-9_-]{1,48}$/);
+  });
+  it("works for long, empty and Bangla names", () => {
+    for (const name of ["x".repeat(80), "", "আরিফ", "--"]) expect(privateSlug(name, key)).toMatch(/^[a-z0-9][a-z0-9_-]{1,48}$/);
+  });
+  it("never mistakes a typed name for a private link", () => {
+    expect(isPrivate(cleanName(`arif--${key}`))).toBe(false);
+    expect(isPrivate("arif")).toBe(false);
   });
 });

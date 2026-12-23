@@ -401,6 +401,7 @@ test("Unote saves and syncs between two visitors", async ({ browser }) => {
   const a = await session(browser);
   await a.goto("/unote");
   await a.getByLabel("Page name").fill("Study Group");
+  await a.getByText("Public name").click();
   await a.getByRole("button", { name: "Open page" }).click();
   await expect(a).toHaveURL(/\/unote\/study-group$/);
   await a.getByLabel("Page text").fill("Meet at 6pm in the library.");
@@ -910,4 +911,67 @@ test("Notebook: hold to move, resize, and lock in place", async ({ browser }) =>
   await expect(page.getByText("Write it once. Help everyone.")).toHaveCount(0);
   await page.goto("/");
   await expect(page.getByText("Write it once. Help everyone.")).toBeVisible();
+});
+
+test("Unote shows typing on the other device almost at once, with the writer's cursor", async ({ browser }) => {
+  const writer = await session(browser);
+  const reader = await session(browser);
+  for (const page of [writer, reader]) await page.goto("/unote/quick-sync");
+  await writer.getByLabel("Page text").pressSequentially("Hello ");
+  await expect(reader.getByLabel("Page text")).toHaveValue("Hello ", { timeout: 6000 });
+
+  // Once both are connected, each word must arrive well within a second.
+  for (const word of ["from ", "my ", "phone"]) {
+    const started = Date.now();
+    await writer.getByLabel("Page text").pressSequentially(word);
+    const soFar = await writer.getByLabel("Page text").inputValue();
+    await expect(reader.getByLabel("Page text")).toHaveValue(soFar, { timeout: 3000 });
+    expect(Date.now() - started).toBeLessThan(1500);
+  }
+  await expect(reader.getByTestId("peer-caret").getByText("typing")).toBeVisible();
+  await expect(writer.getByTestId("peer-caret")).toHaveCount(0);
+  await reader.screenshot({ path: "test-results/shots/unote_cursor.png" });
+  await expect(writer.getByText("Saved", { exact: true })).toBeVisible();
+  await reader.reload();
+  await expect(reader.getByLabel("Page text")).toHaveValue("Hello from my phone");
+});
+
+test("a private Unote link cannot be found by its name", async ({ browser }) => {
+  const owner = await session(browser);
+  await owner.goto("/unote");
+  await owner.getByLabel("Page name").fill("Arif");
+  await owner.getByRole("button", { name: "Open page" }).click();
+  await expect(owner).toHaveURL(/\/unote\/arif--[a-z0-9]{16}$/);
+  await expect(owner.getByRole("heading", { name: "arif", exact: true })).toBeVisible();
+  await owner.getByLabel("Page text").fill("only for my friends");
+  await expect(owner.getByText("Saved", { exact: true })).toBeVisible();
+  const link = owner.url();
+
+  // Someone who tries the plain name, or a wrong key, sees an empty page.
+  const stranger = await session(browser);
+  for (const guess of ["arif", "arif--aaaaaaaaaaaaaaaa"]) {
+    await stranger.goto(`/unote/${guess}`);
+    await expect(stranger.getByLabel("Page text")).toHaveValue("");
+  }
+  const friend = await session(browser);
+  await friend.goto(link);
+  await expect(friend.getByLabel("Page text")).toHaveValue("only for my friends");
+
+  // The same name again makes a different page, and this device remembers its own.
+  await owner.goto("/unote");
+  await expect(owner.getByRole("link", { name: /^arif/ })).toBeVisible();
+  await owner.getByLabel("Page name").fill("Arif");
+  await owner.screenshot({ path: "test-results/shots/unote_start.png" });
+  await owner.getByRole("button", { name: "Open page" }).click();
+  await expect(owner).toHaveURL(/\/unote\/arif--[a-z0-9]{16}$/);
+  expect(owner.url()).not.toBe(link);
+  await expect(owner.getByLabel("Page text")).toHaveValue("");
+
+  // A public page can be copied to a private link with its text.
+  await stranger.goto("/unote/sabbir");
+  await stranger.getByLabel("Page text").fill("started in public");
+  await stranger.getByRole("button", { name: "Make a private copy" }).click();
+  await expect(stranger).toHaveURL(/\/unote\/sabbir--[a-z0-9]{16}$/);
+  await expect(stranger.getByLabel("Page text")).toHaveValue("started in public");
+  await expect(stranger.getByText("Private link. Only people")).toBeVisible();
 });
