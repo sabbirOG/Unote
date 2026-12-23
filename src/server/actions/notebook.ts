@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { FormState } from "@/lib/constants";
-import { MAX_NOTEBOOK_BYTES, pagesSchema } from "@/lib/notebook";
+import { isBlank, MAX_NOTEBOOK_BYTES, pagesSchema } from "@/lib/notebook";
 import { getUser } from "../auth";
 import { allow } from "../rate-limit";
 
@@ -22,7 +22,7 @@ export async function publishNotebook(id: string | null, title: string, json: st
   try { raw = JSON.parse(json); } catch { return { error: "This notebook could not be read." }; }
   const pages = pagesSchema.safeParse(raw);
   if (!pages.success) return { error: "This notebook has content that cannot be published." };
-  if (pages.data.every((p) => !p.length)) return { error: "Write something first." };
+  if (pages.data.every(isBlank)) return { error: "Write something first." };
   if (!(await allow(`notebook:${user.id}`, 40, 3600))) return { error: "Publishing too often. Try again later." };
 
   const values = { title: name.data, pages: pages.data, updatedAt: new Date() };

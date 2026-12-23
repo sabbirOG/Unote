@@ -100,7 +100,7 @@ test("forgot password sends a single-use link", async ({ browser }) => {
 test("upload is validated, held for review, and private until approved", async ({ browser }) => {
   const page = await session(browser, student.email, student.next);
   await page.goto("/upload");
-  const file = page.locator('input[type="file"]');
+  const file = page.locator('input[type="file"][accept*=".pdf"]');
 
   await file.setInputFiles({ name: "tool.exe", mimeType: "application/octet-stream", buffer: Buffer.from("MZ") });
   await expect(page.getByText("Unsupported file type")).toBeVisible();
@@ -497,8 +497,175 @@ test("Notebook: draw with mouse, pen and finger, type, download and publish", as
   await expect(visitor.getByRole("button", { name: "Delete" })).toHaveCount(0);
   await expect(visitor.getByRole("toolbar")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
   await page.getByRole("button", { name: "Delete notebook" }).click();
   await expect(page).toHaveURL(/\/notebook$/);
   await expect(page.getByText("Handwritten graph notes")).toHaveCount(0);
+});
+
+test("the side menu reaches every feature on a phone", async ({ browser }) => {
+  const page = await session(browser);
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.goto("/about");
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  const open = page.getByRole("button", { name: "Open menu" });
+
+  await open.click();
+  for (const name of ["Home", "Library", "Notebook", "Unote", "Upload", "Subjects", "Universities"]) {
+    await expect(menu.getByRole("link", { name, exact: true })).toBeVisible();
+  }
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+
+  await open.click();
+  await menu.getByRole("link", { name: "Notebook", exact: true }).click();
+  await expect(page).toHaveURL(/\/notebook$/);
+  await expect(menu).toBeHidden();
+
+  await open.click();
+  await menu.getByRole("searchbox").fill("calculus");
+  await menu.getByRole("searchbox").press("Enter");
+  await expect(page).toHaveURL(/\/notes\?q=calculus/);
+  await expect(menu).toBeHidden();
+
+  await open.click();
+  await menu.getByRole("button", { name: "Close menu" }).click();
+  await expect(menu).toBeHidden();
+});
+
+test("photos taken on a phone become a PDF resource", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  watch(page);
+  await page.goto("/login");
+  await page.getByLabel("Email").fill("maya@unote.test");
+  await page.getByLabel("Password").fill(demoPassword);
+  await page.getByRole("button", { name: "Log in" }).click();
+  await page.waitForURL(/dashboard/);
+  await page.goto("/upload");
+
+  // One portrait and one landscape picture, drawn by the browser itself.
+  const photo = async (name: string, width: number, height: number) => ({
+    name,
+    mimeType: "image/png",
+    buffer: Buffer.from(await page.evaluate(([w, h]) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext("2d")!.fillRect(20, 20, w / 2, h / 4);
+      return canvas.toDataURL("image/png").split(",")[1];
+    }, [width, height]), "base64"),
+  });
+
+  await expect(page.getByText("Take a photo of your notes")).toBeVisible();
+  await page.getByLabel("Take a photo of your notes").setInputFiles(await photo("first.png", 900, 1200));
+  await expect(page.getByText("1 page from photos")).toBeVisible();
+  await page.getByLabel("Add page").setInputFiles([await photo("second.png", 2600, 1300), await photo("extra.png", 100, 100)]);
+  await page.getByRole("button", { name: "Remove page 3" }).click();
+  await page.getByRole("button", { name: "Use these 2 pages" }).click();
+  await expect(page.getByText("photo-notes.pdf")).toBeVisible();
+  await expect(page.getByText("· Uploaded")).toBeVisible();
+
+  await page.getByLabel("Title").fill("Photographed statistics notes");
+  await page.getByLabel("Description").fill("Two photographed pages of handwritten statistics notes.");
+  await page.getByLabel("Subject").selectOption({ label: "Calculus" });
+  await page.getByLabel("Category").selectOption({ label: "Lecture notes" });
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Publish resource" }).click();
+  await expect(page).toHaveURL(/\/notes\/photographed-statistics/);
+  await expect(page.getByText("Page 1 of 2")).toBeVisible();
+});
+
+test("Notebook: code, fonts, shapes, moving and paper", async ({ browser }) => {
+  const page = await session(browser, "maya@unote.test");
+  await page.setViewportSize({ width: 1280, height: 1300 });
+  await page.goto("/notebook/new");
+  const sheet = page.getByRole("img", { name: "Page 1" });
+  const tool = (name: string) => page.getByRole("button", { name, exact: true });
+  const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem("notebook:draft") ?? "{}").pages?.[0] ?? []);
+  const last = async () => (await draft()).at(-1);
+  const box = (await sheet.boundingBox())!;
+  const drag = async (x0: number, y0: number, x1: number, y1: number) => {
+    await page.mouse.move(box.x + x0, box.y + y0);
+    await page.mouse.down();
+    await page.mouse.move(box.x + x1, box.y + y1, { steps: 4 });
+    await page.mouse.up();
+  };
+
+  // Changing the style while typing keeps the text box open and restyles it.
+  await tool("Type text").click();
+  await page.mouse.click(box.x + 60, box.y + 40);
+  await page.getByLabel("Text on page").fill("Chapter one");
+  await page.getByLabel("Font").selectOption("caveat");
+  await tool("Bold").click();
+  await page.getByLabel("Text size").selectOption("40");
+  await tool("Purple").click();
+  await expect(page.getByLabel("Text on page")).toHaveValue("Chapter one");
+  await tool("Write code").click();
+  await expect.poll(last).toMatchObject({ k: "t", text: "Chapter one", font: "caveat", bold: true, size: 40, color: "#7c3a8c" });
+
+  await page.getByLabel("Language").selectOption("python");
+  await page.mouse.click(box.x + 60, box.y + 140);
+  await page.keyboard.type("def add(a, b):");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("return a + b  # sum");
+  await page.keyboard.press("Escape");
+  await expect.poll(last).toMatchObject({ k: "c", lang: "python", text: "def add(a, b):\n    return a + b  # sum" });
+
+  await tool("Shapes").click();
+  await page.getByLabel("Shape", { exact: true }).selectOption("rect");
+  await drag(60, 320, 200, 380);
+  await expect.poll(async () => (await draft()).length).toBe(3);
+  const before = await last();
+  await tool("Move").click();
+  await drag(130, 320, 180, 350);
+  await expect.poll(async () => (await last()).pts[0] - before.pts[0]).toBeGreaterThan(40);
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await last()).pts[0]).toBe(before.pts[0]);
+
+  await page.getByLabel("Paper").selectOption("grid");
+  await expect.poll(async () => (await draft())[0]).toEqual({ k: "p", paper: "grid" });
+  await tool("Duplicate page").click();
+  await expect(page.getByText("Page 2 of 2")).toBeVisible();
+  await tool("Delete page").click();
+  await expect(page.getByText("Page 1 of 1")).toBeVisible();
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "PNG" }).click();
+  expect((await download).suggestedFilename()).toBe("notebook-page-1.png");
+  await page.screenshot({ path: "test-results/shots/notebook_tools.png" });
+
+  await page.getByLabel("Notebook title").fill("Python functions");
+  await page.getByRole("button", { name: "Publish" }).click();
+  await expect(page).toHaveURL(/\/notebook\/[0-9a-f-]{36}$/);
+  const visitor = await session(browser);
+  await visitor.goto(page.url());
+  await expect(visitor.getByRole("img", { name: "Page 1" })).toContainText("def add(a, b):");
+  await visitor.screenshot({ path: "test-results/shots/notebook_view.png" });
+});
+
+test("login and sign-up fit every screen and lead to each other", async ({ browser }) => {
+  const page = await session(browser);
+  for (const width of [320, 375, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const route of ["/login", "/register", "/forgot-password"]) {
+      await page.goto(route);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${route} at ${width}px`).toBe(0);
+      if (width === 375 || width === 1440) {
+        await page.waitForTimeout(450); // the form fades in
+        await page.screenshot({ path: `test-results/shots/auth_${width}${route.replace("/", "_")}.png` });
+      }
+    }
+  }
+  await page.goto("/login?next=/upload");
+  const tabs = page.getByRole("navigation", { name: "Account" });
+  await tabs.getByRole("link", { name: "Sign up" }).click();
+  await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
+  await tabs.getByRole("link", { name: "Log in" }).click();
+  await expect(page).toHaveURL(/\/login\?next=%2Fupload/);
+  await page.getByLabel("Email").fill("maya@unote.test");
+  await page.getByLabel("Password").fill(demoPassword);
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page).toHaveURL(/\/upload/);
 });

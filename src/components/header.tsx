@@ -2,7 +2,8 @@ import { Search } from "lucide-react";
 import Link from "next/link";
 import { getUser } from "@/server/auth";
 import { Logo } from "./logo";
-import { FeatureStrip, MobileNav, NavLinks, UserMenu } from "./nav";
+import { NavLinks, UserMenu } from "./nav";
+import { SideMenu } from "./side-menu";
 
 export const NAV = [
   { href: "/notes", label: "Library" },
@@ -19,6 +20,7 @@ export async function Header() {
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur-sm">
       <div className="container-page flex h-16 items-center gap-3">
+        <SideMenu person={person || null} />
         <Link href="/" aria-label="NotesforNotes home"><Logo /></Link>
         <NavLinks items={NAV} />
         <div className="ml-auto flex items-center gap-2">
@@ -29,10 +31,8 @@ export async function Header() {
               <Link href="/register" className="btn btn-secondary btn-sm hidden sm:inline-flex">Sign up</Link>
             </>
           )}
-          <MobileNav items={NAV} signedIn={Boolean(person)} />
         </div>
       </div>
-      <FeatureStrip items={NAV} />
     </header>
   );
 }

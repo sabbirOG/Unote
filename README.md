@@ -69,7 +69,7 @@ npm start
 
 PowerShell sets the password with `$env:ADMIN_PASSWORD='...'` before the command.
 
-**Vercel:** import the repository, set the variables above, and run the migrate, seed and admin commands once from your machine against the production `DATABASE_URL`.
+**Vercel:** import the repository and set the variables above. Every push to `main` then migrates the database, adds the reference data if it is empty, builds and goes live. Run the admin command once from your machine with the production `DATABASE_URL`.
 
 **Own server:** `STORAGE_DRIVER=local` works if `./.data` is on a disk you back up. Put the app behind a reverse proxy that serves HTTPS (sign-in cookies require it) and sets `X-Real-IP`; rate limits rely on that header.
 

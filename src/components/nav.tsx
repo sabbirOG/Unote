@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, ChevronDown, LayoutDashboard, LogOut, Menu, Settings, Shield, User, X } from "lucide-react";
+import { Bookmark, ChevronDown, LayoutDashboard, LogOut, Settings, Shield, User } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -17,21 +17,6 @@ export function NavLinks({ items }: { items: Item[] }) {
       {items.map((i) => (
         <Link key={i.href} href={i.href} aria-current={path.startsWith(i.href) ? "page" : undefined}
           className={cn("rounded-full px-3 py-1.5 text-sm font-medium transition-colors", path.startsWith(i.href) ? "bg-brand-soft text-ink" : "text-muted hover:text-ink")}>
-          {i.label}
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
-/** Every feature one tap away where the header is too narrow for them. */
-export function FeatureStrip({ items }: { items: Item[] }) {
-  const path = usePathname();
-  return (
-    <nav aria-label="Features" className="flex gap-2 overflow-x-auto border-t border-line px-4 py-1.5 lg:hidden">
-      {items.map((i) => (
-        <Link key={i.href} href={i.href} aria-current={path.startsWith(i.href) ? "page" : undefined}
-          className={cn("shrink-0 rounded-full border px-3 py-1 text-sm font-medium", path.startsWith(i.href) ? "border-ink bg-ink text-white" : "border-line bg-surface text-muted")}>
           {i.label}
         </Link>
       ))}
@@ -82,24 +67,6 @@ export function UserMenu({ user }: { user: { name: string; username: string; isA
             <button className={menuItem}><LogOut className="size-4" />Log out</button>
           </form>
         </div>
-      )}
-    </div>
-  );
-}
-
-export function MobileNav({ items, signedIn }: { items: Item[]; signedIn: boolean }) {
-  const { open, setOpen, ref } = useDisclosure();
-  const links = [...items,
-    ...(signedIn ? [{ href: "/dashboard", label: "Dashboard" }] : [{ href: "/login", label: "Log in" }, { href: "/register", label: "Sign up" }])];
-  return (
-    <div ref={ref} className="lg:hidden">
-      <button className="btn btn-secondary btn-sm" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Menu">
-        {open ? <X className="size-4" /> : <Menu className="size-4" />}
-      </button>
-      {open && (
-        <nav aria-label="Mobile" className="rise absolute inset-x-0 top-16 border-b border-line bg-paper p-3 shadow-lg">
-          {links.map((i) => <Link key={i.href} href={i.href} className={cn(menuItem, "py-3")}>{i.label}</Link>)}
-        </nav>
       )}
     </div>
   );

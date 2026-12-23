@@ -1,4 +1,4 @@
-/** A minimal PDF with one full-page JPEG per page (A4). */
+/** A minimal PDF with one JPEG per page: A4 wide, as tall as the picture needs. */
 export function jpegPdf(images: { data: Uint8Array; width: number; height: number }[]) {
   const enc = new TextEncoder();
   const parts: Uint8Array[] = [];
@@ -27,8 +27,9 @@ export function jpegPdf(images: { data: Uint8Array; width: number; height: numbe
   object(2, `<< /Type /Pages /Count ${images.length} /Kids [${images.map((_, i) => `${3 + i * 3} 0 R`).join(" ")}] >>`);
   images.forEach((img, i) => {
     const page = 3 + i * 3;
-    object(page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /I ${page + 2} 0 R >> >> /Contents ${page + 1} 0 R >>`);
-    object(page + 1, "", "q 595 0 0 842 0 0 cm /I Do Q");
+    const height = Math.round((595 * img.height) / img.width);
+    object(page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 ${height}] /Resources << /XObject << /I ${page + 2} 0 R >> >> /Contents ${page + 1} 0 R >>`);
+    object(page + 1, "", `q 595 0 0 ${height} 0 0 cm /I Do Q`);
     object(page + 2, `/Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`, img.data);
   });
 

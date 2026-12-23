@@ -1,9 +1,10 @@
 "use client";
 
-import { CheckCircle2, FileUp, Loader2, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { Camera, CheckCircle2, FileUp, ImagePlus, Loader2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { ACCEPT, FILE_TYPES, SEMESTERS, type FormState } from "@/lib/constants";
-import { cn, formatBytes } from "@/lib/utils";
+import { MAX_PHOTOS, photosToPdf } from "@/lib/photos";
+import { cn, formatBytes, plural } from "@/lib/utils";
 import { createNote, updateNote } from "@/server/actions/notes";
 import type { Taxonomy } from "@/server/queries";
 import { ActionForm, Field, FieldError, Submit } from "./form";
@@ -19,11 +20,75 @@ type Upload =
   | { phase: "uploading"; name: string; size: number; progress: number }
   | { phase: "done"; name: string; size: number; key: string };
 
+const isPhoto = (file: File) => file.type.startsWith("image/");
+
+/** Photos waiting to be combined, in page order. */
+function PhotoPages({ photos, busy, onAdd, onRemove, onUpload }: {
+  photos: File[]; busy: boolean; onAdd: (files: File[]) => void; onRemove: (index: number) => void; onUpload: () => void;
+}) {
+  const [urls, setUrls] = useState<string[]>([]);
+  useEffect(() => {
+    const next = photos.map((p) => URL.createObjectURL(p));
+    setUrls(next);
+    return () => next.forEach((u) => URL.revokeObjectURL(u));
+  }, [photos]);
+  return (
+    <div className="card p-4">
+      <p className="text-sm font-semibold">{plural(photos.length, "page")} from photos</p>
+      <ul className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">
+        {urls.map((url, i) => (
+          <li key={url} className="relative">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a local preview, never served */}
+            <img src={url} alt={`Page ${i + 1}`} className="aspect-[3/4] w-full rounded-lg border border-line object-cover" />
+            <span className="absolute bottom-1 left-1 rounded-full bg-ink px-1.5 text-xs font-bold text-white">{i + 1}</span>
+            <button type="button" disabled={busy} onClick={() => onRemove(i)} aria-label={`Remove page ${i + 1}`} className="absolute top-1 right-1 grid size-7 place-items-center rounded-full bg-ink text-white"><X className="size-4" /></button>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <label className="btn btn-secondary cursor-pointer has-focus-visible:outline-2">
+          <ImagePlus className="size-4" />Add page
+          <input type="file" accept="image/*" multiple disabled={busy} className="sr-only" aria-label="Add page" onChange={(e) => { onAdd([...(e.target.files ?? [])]); e.target.value = ""; }} />
+        </label>
+        <button type="button" className="btn btn-dark" disabled={busy} onClick={onUpload}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}{busy ? "Preparing…" : `Use these ${plural(photos.length, "page")}`}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: string) => void }) {
   const [upload, setUpload] = useState<Upload>({ phase: "idle" });
   const [dragging, setDragging] = useState(false);
   const request = useRef<XMLHttpRequest | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  /** Photos are collected first; anything else uploads straight away. */
+  function pick(files: File[]) {
+    if (!files.length) return;
+    if (files.every(isPhoto)) {
+      setUpload({ phase: "idle" });
+      setPhotos((current) => [...current, ...files].slice(0, MAX_PHOTOS));
+    } else if (files.length === 1) void start(files[0]);
+    else setUpload({ phase: "idle", error: "Choose one document, or several photos." });
+    if (input.current) input.current.value = "";
+  }
+
+  async function usePhotos() {
+    setBusy(true);
+    try {
+      const pdf = await photosToPdf(photos);
+      setPhotos([]);
+      await start(pdf, false);
+    } catch (e) {
+      setUpload({ phase: "idle", error: e instanceof Error ? e.message : "The photos could not be prepared." });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function reset(error?: string) {
     request.current?.abort();
@@ -32,7 +97,7 @@ function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: strin
     setUpload({ phase: "idle", error });
   }
 
-  async function start(file: File) {
+  async function start(file: File, suggestTitle = true) {
     const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
     if (!(ext in FILE_TYPES)) return reset(`Unsupported file type. Use ${Object.keys(FILE_TYPES).join(", ")}.`);
     if (!file.size) return reset("That file is empty.");
@@ -54,7 +119,7 @@ function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: strin
       xhr.onload = () => {
         if (xhr.status >= 300) return reset("The upload failed. Try again.");
         setUpload({ phase: "done", name: file.name, size: file.size, key: target.key });
-        onPicked(file.name);
+        if (suggestTitle) onPicked(file.name);
       };
       xhr.onerror = () => reset("The upload failed. Check your connection and try again.");
       xhr.open("PUT", target.url);
@@ -75,17 +140,26 @@ function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: strin
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
-          const file = e.dataTransfer.files[0];
-          if (file) void start(file);
+          pick([...e.dataTransfer.files]);
         }}
         className={cn("flex cursor-pointer flex-col items-center rounded-3xl border-2 border-dashed bg-surface px-6 py-10 text-center transition-colors has-focus-visible:outline-2 has-focus-visible:outline-brand",
-          dragging ? "border-brand bg-brand-soft" : "border-line hover:border-brand/50", upload.phase !== "idle" && "hidden")}
+          dragging ? "border-brand bg-brand-soft" : "border-line hover:border-brand/50", (upload.phase !== "idle" || photos.length > 0) && "hidden")}
       >
         <FileUp className="size-8 text-brand" aria-hidden />
-        <span className="mt-3 font-semibold">Drop a file here or click to choose</span>
-        <span className="mt-1 text-sm text-muted">{Object.keys(FILE_TYPES).map((e) => e.toUpperCase()).join(", ")} · up to {maxMb} MB</span>
-        <input ref={input} type="file" accept={ACCEPT} className="sr-only" onChange={(e) => e.target.files?.[0] && void start(e.target.files[0])} />
+        <span className="mt-3 font-semibold">Drop a file or photos, or tap to choose</span>
+        <span className="mt-1 text-sm text-muted">{Object.keys(FILE_TYPES).map((e) => e.toUpperCase()).join(", ")}, JPG, PNG · up to {maxMb} MB</span>
+        <input ref={input} type="file" accept={`${ACCEPT},image/*`} multiple className="sr-only" onChange={(e) => pick([...(e.target.files ?? [])])} />
       </label>
+      {/* Opens the camera directly on phones and tablets. */}
+      {upload.phase === "idle" && !photos.length && (
+        <label className="btn btn-secondary mt-3 hidden w-full cursor-pointer pointer-coarse:flex">
+          <Camera className="size-4" />Take a photo of your notes
+          <input type="file" accept="image/*" capture="environment" className="sr-only" aria-label="Take a photo of your notes" onChange={(e) => { pick([...(e.target.files ?? [])]); e.target.value = ""; }} />
+        </label>
+      )}
+      {upload.phase === "idle" && photos.length > 0 && (
+        <PhotoPages photos={photos} busy={busy} onAdd={pick} onRemove={(i) => setPhotos(photos.filter((_, j) => j !== i))} onUpload={() => void usePhotos()} />
+      )}
       {upload.phase !== "idle" && (
         <div className="card flex items-center gap-3 p-4">
           {upload.phase === "done" ? <CheckCircle2 className="size-6 text-success" /> : <Loader2 className="size-6 animate-spin text-brand" />}

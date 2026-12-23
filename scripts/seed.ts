@@ -45,6 +45,16 @@ async function makePdf(title: string, pages: string[][]) {
   return Buffer.from(await pdf.save());
 }
 
+// Deploys pass --if-empty so entries an administrator removed do not come back.
+if (process.argv.includes("--if-empty")) {
+  const [any] = await db.select({ id: schema.universities.id }).from(schema.universities).limit(1);
+  if (any) {
+    console.log("Reference data already present.");
+    await closeDb();
+    process.exit(0);
+  }
+}
+
 const id = async (table: typeof schema.universities | typeof schema.departments | typeof schema.subjects | typeof schema.categories, slug: string) => {
   const [row] = await db.select({ id: table.id }).from(table).where(eq(table.slug, slug));
   return row?.id ?? null;

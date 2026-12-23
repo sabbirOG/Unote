@@ -1,3 +1,5 @@
+import { highlight, LANGUAGES, type Language } from "../../src/lib/code";
+import { layoutCode, PAGE_W } from "../../src/lib/notebook";
 import { jpegPdf } from "../../src/lib/jpeg-pdf";
 import { mergeText, moveCaret } from "../../src/lib/merge";
 import { PDFDocument } from "pdf-lib";
@@ -81,5 +83,25 @@ describe("Notebook PDF", () => {
     const pdf = await PDFDocument.load(jpegPdf([image, image, image]));
     expect(pdf.getPageCount()).toBe(3);
     expect(Math.round(pdf.getPage(0).getWidth())).toBe(595);
+  });
+});
+
+describe("Notebook code blocks", () => {
+  const sample = '#include <stdio.h>\n/* open\ncomment */ int main() { // go\n\tprintf("hi // not a comment"); return 0x1F; }\n# note\n\'\'\'doc\'\'\' <b class="x">';
+  it("never changes the code it colours", () => {
+    for (const lang of Object.keys(LANGUAGES) as Language[]) expect(highlight(sample, lang).map((t) => t.text).join("")).toBe(sample);
+  });
+  it("tells keywords, strings and comments apart", () => {
+    const token = (code: string, lang: Language, text: string) => highlight(code, lang).find((t) => t.text === text)?.token;
+    expect(token('int a = 5; // five', "c", "int")).toBe("keyword");
+    expect(token('int a = 5; // five', "c", "// five")).toBe("comment");
+    expect(token('x = 7 // 2  # half', "python", "# half")).toBe("comment");
+    expect(token('puts("a // b");', "c", '"a // b"')).toBe("string");
+    expect(token("SELECT name FROM t", "sql", "SELECT")).toBe("keyword");
+  });
+  it("wraps long lines inside the page", () => {
+    const box = layoutCode({ k: "c", x: 300, y: 0, size: 20, lang: "text", text: "a".repeat(200) + "\nb" });
+    expect(300 + box.width).toBeLessThanOrEqual(PAGE_W);
+    expect(box.lines.flat().map((p) => p.text).join("")).toBe("a".repeat(200) + "b");
   });
 });

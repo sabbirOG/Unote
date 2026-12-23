@@ -6,7 +6,7 @@ import { downloadPdf } from "./export";
 
 export function DownloadNotebook({ pages, title }: { pages: NotebookPage[]; title: string }) {
   return (
-    <button type="button" className="btn btn-primary" onClick={() => downloadPdf(pages, title, getComputedStyle(document.body).fontFamily)}>
+    <button type="button" className="btn btn-primary" onClick={() => downloadPdf(pages, title)}>
       <FileDown className="size-4" />Download PDF
     </button>
   );
