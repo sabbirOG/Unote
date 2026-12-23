@@ -159,6 +159,7 @@ export async function saveSettings(_: FormState, form: FormData): Promise<FormSt
     requireLoginToDownload: flag,
     maxUploadMb: z.preprocess(Number, z.number().int().min(1).max(HARD_MAX_UPLOAD_MB, `At most ${HARD_MAX_UPLOAD_MB} MB`)),
     announcement: z.string().trim().max(200),
+    contactEmail: z.string().trim().max(120).refine((v) => !v || z.email().safeParse(v).success, "Enter a valid email address"),
   }), form);
   if (error) return error;
   const rows = Object.entries(data).map(([key, value]) => ({ key, value: value as unknown }));

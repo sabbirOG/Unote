@@ -108,7 +108,7 @@ export default async function HomePage() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             {[
               { title: "Universities", all: "/universities", items: universities.slice(0, 5).map((u) => ({ href: `/universities/${u.slug}`, name: u.name, count: u.count as number | null })) },
-              { title: "Departments", all: "/subjects", items: departments.slice(0, 5).map((d) => ({ href: `/notes?department=${d.slug}`, name: d.name, count: d.count as number | null })) },
+              { title: "Departments", all: "/subjects", items: [...departments].sort((a, b) => b.count - a.count).slice(0, 5).map((d) => ({ href: `/notes?department=${d.slug}`, name: d.name, count: d.count as number | null })) },
               { title: "Categories", all: "/notes", items: categories.slice(0, 5).map((c) => ({ href: `/notes?category=${c.slug}`, name: c.name, count: null as number | null })) },
             ].map((col) => (
               <div key={col.title} className="card rounded-[2rem] p-4">

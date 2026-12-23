@@ -49,10 +49,18 @@
   .prose-page h2 { @apply mt-8 mb-2 text-xl font-semibold; }
   .prose-page p, .prose-page li { @apply leading-7 text-muted; }
   .prose-page ul { @apply list-disc pl-5; }
+  .policy h3 { @apply mt-6 text-lg font-semibold; }
+  .policy p { @apply mt-4 leading-7 text-ink/85; }
+  .policy li { @apply leading-7 text-ink/85; }
+  .policy ul { @apply mt-4 list-disc space-y-2 pl-5 marker:text-marker; }
+  .policy ol { @apply mt-4 list-decimal space-y-2 pl-6; }
+  .policy a { @apply font-semibold text-brand underline underline-offset-4; }
 }
 
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .rise { animation: rise 0.35s ease-out both; }
+@keyframes fade { from { opacity: 0; } }
+.fade { animation: fade 0.5s ease-in-out both; }
 
 dialog { @apply m-auto w-[min(28rem,calc(100vw-2rem))] rounded-3xl border border-line bg-surface p-6 text-ink shadow-2xl; }
 dialog::backdrop { background: #16171d80; }

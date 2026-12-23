@@ -21,16 +21,24 @@ export function Filters({ values, taxonomy, sort, children }: {
     start(() => router.push(`/notes${params.size ? `?${params}` : ""}`, { scroll: false }));
   }
 
-  const select = (name: keyof NoteFilters, label: string, options: Array<[string, string]>) => (
+  type Options = Array<[string, string]>;
+  const toOptions = (list: Options) => list.map(([v, l]) => <option key={v} value={v}>{l}</option>);
+  const select = (name: keyof NoteFilters, label: string, options: Options, grouped?: { label: string; options: Options }) => (
     <div>
       <label htmlFor={`f-${name}`} className="label">{label}</label>
       <select id={`f-${name}`} name={name} className="field" defaultValue={values[name] ?? ""}
         onChange={(e) => apply(e.currentTarget.form!)}>
         <option value="">All</option>
-        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        {grouped
+          ? <><optgroup label={grouped.label}>{toOptions(grouped.options)}</optgroup><optgroup label="Other departments">{toOptions(options)}</optgroup></>
+          : toOptions(options)}
       </select>
     </div>
   );
+  // With a university chosen, its own departments come first. The rest stay available, as our list may be incomplete.
+  const university = taxonomy.universities.find((u) => u.slug === values.university);
+  const theirs = new Set(taxonomy.universityDepartments.filter((l) => l.universityId === university?.id).map((l) => l.departmentId));
+  const departmentOptions = (mine: boolean): Options => taxonomy.departments.filter((d) => theirs.has(d.id) === mine).map((d) => [d.slug, d.name]);
   const courseCodes = [...new Set(taxonomy.courses.map((c) => c.code))];
   const active = ["university", "department", "subject", "course", "semester", "category", "type"].filter((k) => values[k as keyof NoteFilters]).length;
 
@@ -50,7 +58,9 @@ export function Filters({ values, taxonomy, sort, children }: {
         </button>
         <div className={cn("mt-3 space-y-3 lg:mt-0 lg:block", !open && "hidden")}>
           {select("university", "University", taxonomy.universities.map((u) => [u.slug, u.name]))}
-          {select("department", "Department", taxonomy.departments.map((d) => [d.slug, d.name]))}
+          {theirs.size > 0
+            ? select("department", "Department", departmentOptions(false), { label: `At ${university!.shortName || university!.name}`, options: departmentOptions(true) })
+            : select("department", "Department", departmentOptions(false))}
           {select("subject", "Subject", taxonomy.subjects.map((s) => [s.slug, s.name]))}
           {select("course", "Course code", courseCodes.map((c) => [c, c]))}
           {select("semester", "Semester", SEMESTERS.map((s) => [String(s), `Semester ${s}`]))}

@@ -31,7 +31,7 @@ export function Toaster() {
   const push = useCallback((message: string, tone: Toast["tone"]) => {
     const id = Date.now() + Math.random();
     setItems((list) => [...list.slice(-2), { id, message, tone }]);
-    setTimeout(() => setItems((list) => list.filter((t) => t.id !== id)), 5000);
+    setTimeout(() => setItems((list) => list.filter((t) => t.id !== id)), tone === "error" ? 5000 : 3000);
   }, []);
 
   useEffect(() => {
@@ -54,14 +54,15 @@ export function Toaster() {
   }, [params, pathname, router, push]);
 
   return (
-    <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:left-auto sm:items-end" aria-live="polite" role="status">
+    // Only the dismiss button takes clicks, so a message never blocks the page behind it.
+    <div className="pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center gap-2 p-4" aria-live="polite" role="status">
       {items.map((t) => (
-        <div key={t.id} className="rise pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-lg bg-ink px-4 py-3 text-sm text-white shadow-lg">
+        <div key={t.id} className="rise flex w-fit max-w-sm items-start gap-3 rounded-2xl bg-ink px-4 py-3 text-sm text-white shadow-lg">
           {t.tone === "success"
             ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-marker" aria-hidden />
             : <CircleAlert className="mt-0.5 size-4 shrink-0 text-red-300" aria-hidden />}
           <span className="flex-1">{t.message}</span>
-          <button onClick={() => setItems((l) => l.filter((x) => x.id !== t.id))} aria-label="Dismiss" className="text-white/60 hover:text-white">
+          <button onClick={() => setItems((l) => l.filter((x) => x.id !== t.id))} aria-label="Dismiss" className="pointer-events-auto text-white/60 hover:text-white">
             <X className="size-4" />
           </button>
         </div>

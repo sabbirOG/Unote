@@ -17,12 +17,21 @@ export default async function AdminSettings() {
   return (
     <>
       <PageHeader title="Platform settings" />
-      <ActionForm action={saveSettings} className="card mt-6 max-w-2xl space-y-5 p-5">
-        {toggle("autoApprove", "Publish uploads without review", "New and edited resources go live immediately.", s.autoApprove)}
-        {toggle("allowRegistration", "Allow new registrations", "Turn off to stop new accounts.", s.allowRegistration)}
-        {toggle("requireLoginToDownload", "Require an account to preview and download", "Visitors can still see titles and descriptions.", s.requireLoginToDownload)}
-        <Field label="Maximum upload size (MB)" name="maxUploadMb" type="number" min={1} max={HARD_MAX_UPLOAD_MB} defaultValue={s.maxUploadMb} required />
-        <Field label="Announcement banner" name="announcement" defaultValue={s.announcement} maxLength={200} optional hint="Shown at the top of every page" />
+      <ActionForm action={saveSettings} className="mt-6 space-y-4">
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section className="card space-y-5 p-6">
+            <h2 className="text-xl font-semibold">Access</h2>
+            {toggle("autoApprove", "Publish uploads without review", "New and edited resources go live immediately.", s.autoApprove)}
+            {toggle("allowRegistration", "Allow new registrations", "Turn off to stop new accounts.", s.allowRegistration)}
+            {toggle("requireLoginToDownload", "Require an account to preview and download", "Visitors can still see titles and descriptions.", s.requireLoginToDownload)}
+          </section>
+          <section className="card space-y-5 p-6">
+            <h2 className="text-xl font-semibold">Site</h2>
+            <Field label="Maximum upload size (MB)" name="maxUploadMb" type="number" min={1} max={HARD_MAX_UPLOAD_MB} defaultValue={s.maxUploadMb} required />
+            <Field label="Announcement banner" name="announcement" defaultValue={s.announcement} maxLength={200} optional hint="Shown at the top of every page" />
+            <Field label="Contact email" name="contactEmail" type="email" defaultValue={s.contactEmail} maxLength={120} optional hint="Public. Shown on the terms and guidelines pages for questions and copyright complaints" />
+          </section>
+        </div>
         <Submit>Save settings</Submit>
       </ActionForm>
     </>

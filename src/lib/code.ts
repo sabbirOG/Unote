@@ -2,7 +2,14 @@ export const LANGUAGES = {
   c: "C", cpp: "C++", java: "Java", python: "Python", js: "JavaScript", sql: "SQL", html: "HTML", text: "Plain text",
 } as const;
 export type Language = keyof typeof LANGUAGES;
-export type Token = "plain" | "keyword" | "string" | "comment" | "number";
+export type Token = "plain" | "keyword" | "control" | "function" | "string" | "comment" | "number";
+
+export const FILE_NAMES: Record<Language, string> = {
+  c: "main.c", cpp: "main.cpp", java: "Main.java", python: "main.py", js: "script.js", sql: "query.sql", html: "index.html", text: "notes.txt",
+};
+
+// Words that steer the program get their own colour.
+const CONTROL = new Set("break case catch continue default do elif else except finally for goto if import from pass raise return switch throw try while with yield await as #include #define #ifdef #ifndef #if #else #endif #pragma".split(" "));
 
 const C = "auto break case char const continue default do double else enum extern float for goto if int long register return short signed sizeof static struct switch typedef union unsigned void volatile while";
 const WORDS: Record<Language, string> = {
@@ -38,7 +45,10 @@ export function highlight(code: string, language: Language): Array<{ text: strin
     if (!m[0]) continue;
     if (m.index > last) out.push({ text: code.slice(last, m.index), token: "plain" });
     const known = language === "html" || m[0].startsWith("#") || words.has(language === "sql" ? m[0].toLowerCase() : m[0]);
-    out.push({ text: m[0], token: language === "text" ? "plain" : m[1] ? "comment" : m[2] ? "string" : m[3] ? "number" : known ? "keyword" : "plain" });
+    const called = /^\s*\(/.test(code.slice(m.index + m[0].length, m.index + m[0].length + 12));
+    const token: Token = language === "text" ? "plain" : m[1] ? "comment" : m[2] ? "string" : m[3] ? "number"
+      : known ? (language !== "sql" && CONTROL.has(m[0]) ? "control" : "keyword") : called ? "function" : "plain";
+    out.push({ text: m[0], token });
     last = m.index + m[0].length;
   }
   if (last < code.length) out.push({ text: code.slice(last), token: "plain" });
@@ -46,5 +56,6 @@ export function highlight(code: string, language: Language): Array<{ text: strin
 }
 
 export const TOKEN_COLORS: Record<Token, string> = {
-  plain: "#fffdf8", keyword: "#ffb81c", string: "#9ddf9f", comment: "#9a9cab", number: "#ff9d7a",
+  plain: "#d4d4d4", keyword: "#569cd6", control: "#c586c0", function: "#dcdcaa", string: "#ce9178", comment: "#6a9955", number: "#b5cea8",
 };
+export const EDITOR_COLORS = { body: "#1e1e1e", bar: "#2d2d30", line: "#2a2d2e", number: "#858585", numberActive: "#e6e6e6", accent: "#ffc72e", onAccent: "#16171d", text: "#ffffff" };

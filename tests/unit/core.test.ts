@@ -1,3 +1,6 @@
+import { matchUniversities } from "../../src/lib/match";
+import { universities } from "../../scripts/universities";
+import { smartEdit } from "../../src/components/notebook/code-keys";
 import { highlight, LANGUAGES, type Language } from "../../src/lib/code";
 import { layoutCode, PAGE_W } from "../../src/lib/notebook";
 import { jpegPdf } from "../../src/lib/jpeg-pdf";
@@ -99,9 +102,52 @@ describe("Notebook code blocks", () => {
     expect(token('puts("a // b");', "c", '"a // b"')).toBe("string");
     expect(token("SELECT name FROM t", "sql", "SELECT")).toBe("keyword");
   });
+  it("numbers each line once, however often it wraps", () => {
+    const box = layoutCode({ x: 700, y: 0, size: 20, lang: "text", text: `${"a".repeat(60)}\n\nb` });
+    expect(box.lines.map((l) => l.number).filter(Boolean)).toEqual([1, 2, 3]);
+    expect(box.lines.length).toBeGreaterThan(3);
+  });
+  it("types like an editor", () => {
+    // "|" marks the caret.
+    const press = (state: string, key: string, language: Language = "c", shift = false) => {
+      const at = state.indexOf("|");
+      const text = state.replace("|", "");
+      const e = smartEdit(key, shift, text, at, at, language);
+      if (!e) return null;
+      const next = text.slice(0, e.from) + e.insert + text.slice(e.to);
+      const caret = e.from + e.insert.length - e.back;
+      return `${next.slice(0, caret)}|${next.slice(caret)}`;
+    };
+    expect(press("main|", "(")).toBe("main(|)");
+    expect(press("main(|)", ")")).toBe("main()|");
+    expect(press("main(|)", "Backspace")).toBe("main|");
+    expect(press("int main() {|}", "Enter")).toBe("int main() {\n    |\n}");
+    expect(press("def f():|", "Enter", "python")).toBe("def f():\n    |");
+    expect(press("    x = 1;|", "Enter")).toBe("    x = 1;\n    |");
+    expect(press("    |", "}")).toBe("}|");
+    expect(press("a\n    b|c", "Tab", "c", true)).toBe("a\nb|c");
+    expect(press("don|", "'")).toBeNull();
+    expect(press("|", "a")).toBeNull();
+  });
   it("wraps long lines inside the page", () => {
-    const box = layoutCode({ k: "c", x: 300, y: 0, size: 20, lang: "text", text: "a".repeat(200) + "\nb" });
+    const box = layoutCode({ x: 300, y: 0, size: 20, lang: "text", text: "a".repeat(200) + "\nb" });
     expect(300 + box.width).toBeLessThanOrEqual(PAGE_W);
-    expect(box.lines.flat().map((p) => p.text).join("")).toBe("a".repeat(200) + "b");
+    expect(box.lines.flatMap((l) => l.pieces).map((p) => p.text).join("")).toBe("a".repeat(200) + "b");
+  });
+});
+
+describe("University search", () => {
+  const list = universities.map(([name, shortName, , location], id) => ({ id, name, shortName, location }));
+  const names = (q: string) => matchUniversities(list, q).map((u) => u.name);
+  it("puts the short name first", () => {
+    expect(names("uiu")[0]).toBe("United International University");
+    expect(names("BUET")[0]).toBe("Bangladesh University of Engineering and Technology");
+    expect(names("diu").slice(0, 2).sort()).toEqual(["Daffodil International University", "Dhaka International University"]);
+  });
+  it("finds names, districts and words in any order", () => {
+    expect(names("north south")[0]).toBe("North South University");
+    expect(names("technology rajshahi")).toContain("Rajshahi University of Engineering and Technology");
+    expect(names("no such place")).toEqual([]);
+    expect(names("  ")).toHaveLength(list.length);
   });
 });

@@ -4,7 +4,7 @@ import { cache } from "react";
 import { db, schema } from "@/db";
 import { PAGE_SIZE, type Sort } from "@/lib/constants";
 
-const { notebooks, notes, profiles, subjects, departments, universities, categories, courses, users } = schema;
+const { universityDepartments, notebooks, notes, profiles, subjects, departments, universities, categories, courses, users } = schema;
 
 export const cardColumns = {
   id: notes.id,
@@ -115,14 +115,15 @@ export async function searchNotes(f: NoteFilters) {
 }
 
 export const getTaxonomy = cache(async () => {
-  const [u, d, s, c, k] = await Promise.all([
+  const [u, d, s, c, k, l] = await Promise.all([
     db.select().from(universities).orderBy(asc(universities.name)),
     db.select().from(departments).orderBy(asc(departments.name)),
     db.select().from(subjects).orderBy(asc(subjects.name)),
     db.select().from(courses).orderBy(asc(courses.code)),
     db.select().from(categories).orderBy(asc(categories.name)),
+    db.select().from(universityDepartments),
   ]);
-  return { universities: u, departments: d, subjects: s, courses: c, categories: k };
+  return { universities: u, departments: d, subjects: s, courses: c, categories: k, universityDepartments: l };
 });
 export type Taxonomy = Awaited<ReturnType<typeof getTaxonomy>>;
 

@@ -12,6 +12,7 @@ import { hashPassword, randomId } from "../src/server/crypto";
 import { storage } from "../src/server/storage";
 import * as data from "./seed-data";
 import { universities } from "./universities";
+import { universityDepartments } from "./university-departments";
 
 const demo = process.argv.includes("--demo");
 if (demo && (process.env.NODE_ENV === "production" || process.env.DATABASE_URL) && !process.argv.includes("--force")) {
@@ -45,10 +46,29 @@ async function makePdf(title: string, pages: string[][]) {
   return Buffer.from(await pdf.save());
 }
 
+/** Loaded once, on databases old and new, so later removals by an administrator stay removed. */
+async function seedUniversityDepartments() {
+  const [done] = await db.select().from(schema.universityDepartments).limit(1);
+  if (done) return;
+  const names = [...new Set(Object.values(universityDepartments).flat())];
+  const known = new Set((await db.select({ name: schema.departments.name }).from(schema.departments)).map((d) => d.name));
+  const added = names.filter((name) => !known.has(name)).map((name) => ({ name, slug: slugify(name) }));
+  if (added.length) await db.insert(schema.departments).values(added).onConflictDoNothing();
+  const departmentIds = new Map((await db.select().from(schema.departments)).map((d) => [d.name, d.id]));
+  const universityIds = new Map((await db.select().from(schema.universities)).map((u) => [u.slug, u.id]));
+  const links = Object.entries(universityDepartments).flatMap(([slug, list]) => list.flatMap((name) => {
+    const universityId = universityIds.get(slug);
+    const departmentId = departmentIds.get(name);
+    return universityId && departmentId ? [{ universityId, departmentId }] : [];
+  }));
+  if (links.length) await db.insert(schema.universityDepartments).values(links).onConflictDoNothing();
+}
+
 // Deploys pass --if-empty so entries an administrator removed do not come back.
 if (process.argv.includes("--if-empty")) {
   const [any] = await db.select({ id: schema.universities.id }).from(schema.universities).limit(1);
   if (any) {
+    await seedUniversityDepartments();
     console.log("Reference data already present.");
     await closeDb();
     process.exit(0);
@@ -68,6 +88,7 @@ for (const [name, slug, dept] of data.subjects) {
   await db.insert(schema.subjects).values({ name, slug, departmentId: await id(schema.departments, dept) }).onConflictDoNothing();
 }
 for (const [name, slug] of data.categories) await db.insert(schema.categories).values({ name, slug }).onConflictDoNothing();
+await seedUniversityDepartments();
 
 if (demo) {
   const userIds: string[] = [];

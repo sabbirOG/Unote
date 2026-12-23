@@ -52,11 +52,26 @@ test("registration validates, signs up, and protects pages", async ({ browser })
   await page.getByLabel("Full name").fill("Test Student");
   await page.getByLabel("Username").fill("test_student");
   await page.getByLabel("Email").fill(student.email);
-  await page.getByLabel("University").selectOption({ label: "United International University" });
+  // Words that were never chosen from the list do not count as an answer.
+  const university = page.getByRole("combobox", { name: "University" });
+  await university.fill("dhaka");
+  await page.getByLabel("Full name").focus();
+  expect(await university.evaluate((el: HTMLInputElement) => el.validity.valid)).toBe(false);
+  await university.fill("uiu");
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: "test-results/shots/university_search.png" });
+  await page.keyboard.press("Enter");
+  await expect(university).toHaveValue("United International University");
+  await university.fill("zzz");
+  await expect(page.getByText("Nothing matches")).toBeVisible();
+  await expect(page.getByRole("option")).toHaveText([/Mine is not listed/]);
+  await university.fill("UIU");
+  await page.getByRole("option", { name: "United International University" }).click();
   await page.getByLabel("Password").fill("short");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByText("Use at least 8 characters")).toBeVisible();
   await expect(page.getByLabel("Full name")).toHaveValue("Test Student"); // input survives errors
+  await expect(university).toHaveValue("United International University");
 
   await page.getByLabel("Password").fill(student.password);
   await page.getByRole("checkbox").check();
@@ -163,7 +178,8 @@ test("notes are kept under the uploader's university", async ({ browser }) => {
   // A classmate sees it on the homepage; a student elsewhere gets their own university.
   const join = async (page: Page, university: string) => {
     await page.goto("/dashboard/settings");
-    await page.getByLabel("University").selectOption({ label: university });
+    await page.getByRole("combobox", { name: "University" }).fill(university);
+    await page.getByRole("option", { name: university }).click();
     await page.getByRole("button", { name: "Save profile" }).click();
     await expect(page.getByText("Profile updated.").first()).toBeVisible();
   };
@@ -177,6 +193,19 @@ test("notes are kept under the uploader's university", async ({ browser }) => {
   const section = other.locator("section", { has: other.getByRole("heading", { name: "From North South University" }) });
   await expect(section.locator("article").first()).toBeVisible(); // his earlier notes moved with him
   await expect(section.getByRole("link", { name: TITLE })).toHaveCount(0);
+});
+
+test("the department filter puts the chosen university's departments first", async ({ browser }) => {
+  const page = await session(browser);
+  await page.goto("/notes");
+  const department = page.getByLabel("Department");
+  await expect(department.locator("optgroup")).toHaveCount(0);
+  await page.getByLabel("University").selectOption({ label: "United International University" });
+  await expect(page).toHaveURL(/university=united-international-university/);
+  const theirs = department.locator('optgroup[label="At UIU"] option');
+  await expect(theirs.filter({ hasText: "Computer Science and Engineering" })).toHaveCount(1);
+  expect(await theirs.count()).toBeGreaterThan(3);
+  await expect(department.locator('optgroup[label="Other departments"] option').filter({ hasText: "Zoology" })).toHaveCount(1);
 });
 
 test("search, filters and sorting find the right resources", async ({ browser }) => {
@@ -302,6 +331,21 @@ test("admin handles reports, categories, settings and users", async ({ browser }
   await page.getByLabel("Announcement banner").fill("");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByText("Settings saved.").first()).toBeVisible();
+
+  // Without a contact address the rules point to the Report button; with one they show it.
+  await page.goto("/terms");
+  await expect(page.locator("#contact")).toContainText("Report button");
+  await page.goto("/admin/settings");
+  await page.getByLabel("Contact email").fill("help@unote.test");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText("Settings saved.").first()).toBeVisible();
+  for (const route of ["/terms", "/guidelines"]) {
+    await page.goto(route);
+    await expect(page.getByRole("link", { name: "help@unote.test" })).toBeVisible();
+    const jumps = await page.getByRole("navigation", { name: "On this page" }).getByRole("link").evaluateAll((links) => links.map((l) => l.getAttribute("href")!));
+    expect(jumps.length).toBeGreaterThan(12);
+    for (const jump of jumps) await expect(page.locator(jump)).toHaveCount(1);
+  }
 
   const victim = await session(browser, "omar@unote.test");
   await page.goto("/admin/users?q=omar");
@@ -576,12 +620,45 @@ test("photos taken on a phone become a PDF resource", async ({ browser }) => {
   await expect(page.getByText("Page 1 of 2")).toBeVisible();
 });
 
+test("Notebook: code being typed wraps exactly where it is drawn", async ({ browser }) => {
+  const page = await session(browser);
+  for (const width of [360, 414, 700, 1000, 1366]) {
+    await page.setViewportSize({ width, height: 1400 });
+    await page.goto("/notebook/new");
+    await page.getByRole("button", { name: "Write code", exact: true }).click();
+    const box = (await page.getByRole("img", { name: "Page 1" }).boundingBox())!;
+    await page.mouse.click(box.x + 20, box.y + 40);
+    const area = page.getByLabel("Code on page");
+    // Full rows of letters: breaking even one letter early would need an extra row.
+    const extra = await area.evaluate(async (el: HTMLTextAreaElement) => {
+      await document.fonts.load('400 16px "JetBrains Mono Variable"', "a");
+      const style = getComputedStyle(el);
+      const columns = Math.floor(parseFloat(style.width) / (parseFloat(style.fontSize) * 0.6));
+      const probe = el.cloneNode() as HTMLTextAreaElement;
+      probe.value = "a".repeat(columns * 6);
+      probe.style.height = "1px";
+      el.parentElement!.append(probe);
+      const rows = probe.scrollHeight / parseFloat(style.lineHeight);
+      probe.remove();
+      return Math.round(rows) - 6;
+    });
+    expect(extra, `extra rows at ${width}px`).toBe(0);
+    await page.evaluate(() => localStorage.clear());
+  }
+});
+
 test("Notebook: code, fonts, shapes, moving and paper", async ({ browser }) => {
   const page = await session(browser, "maya@unote.test");
   await page.setViewportSize({ width: 1280, height: 1300 });
   await page.goto("/notebook/new");
   const sheet = page.getByRole("img", { name: "Page 1" });
   const tool = (name: string) => page.getByRole("button", { name, exact: true });
+  const choose = async (picker: string, option: string) => {
+    await page.getByRole("combobox", { name: picker, exact: true }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+    // Playwright may scroll the page to reach an option, which would move the paper under later clicks.
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+  };
   const draft = () => page.evaluate(() => JSON.parse(localStorage.getItem("notebook:draft") ?? "{}").pages?.[0] ?? []);
   const last = async () => (await draft()).at(-1);
   const box = (await sheet.boundingBox())!;
@@ -596,35 +673,35 @@ test("Notebook: code, fonts, shapes, moving and paper", async ({ browser }) => {
   await tool("Type text").click();
   await page.mouse.click(box.x + 60, box.y + 40);
   await page.getByLabel("Text on page").fill("Chapter one");
-  await page.getByLabel("Font").selectOption("caveat");
+  await choose("Font", "Caveat");
   await tool("Bold").click();
-  await page.getByLabel("Text size").selectOption("40");
+  await choose("Text size", "42");
   await tool("Purple").click();
   await expect(page.getByLabel("Text on page")).toHaveValue("Chapter one");
   await tool("Write code").click();
-  await expect.poll(last).toMatchObject({ k: "t", text: "Chapter one", font: "caveat", bold: true, size: 40, color: "#7c3a8c" });
+  await expect.poll(last).toMatchObject({ k: "t", text: "Chapter one", font: "caveat", bold: true, size: 42, color: "#7c3a8c" });
 
-  await page.getByLabel("Language").selectOption("python");
+  await choose("Language", "Python");
   await page.mouse.click(box.x + 60, box.y + 140);
   await page.keyboard.type("def add(a, b):");
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter"); // indents by itself after a colon
   await page.keyboard.type("return a + b  # sum");
+  await page.screenshot({ path: "test-results/shots/code_typing.png" });
   await page.keyboard.press("Escape");
   await expect.poll(last).toMatchObject({ k: "c", lang: "python", text: "def add(a, b):\n    return a + b  # sum" });
 
   await tool("Shapes").click();
-  await page.getByLabel("Shape", { exact: true }).selectOption("rect");
+  await choose("Shape", "Rectangle");
   await drag(60, 320, 200, 380);
   await expect.poll(async () => (await draft()).length).toBe(3);
   const before = await last();
-  await tool("Move").click();
+  await tool("Select and move").click();
   await drag(130, 320, 180, 350);
   await expect.poll(async () => (await last()).pts[0] - before.pts[0]).toBeGreaterThan(40);
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await last()).pts[0]).toBe(before.pts[0]);
 
-  await page.getByLabel("Paper").selectOption("grid");
+  await choose("Paper", "Grid paper");
   await expect.poll(async () => (await draft())[0]).toEqual({ k: "p", paper: "grid" });
   await tool("Duplicate page").click();
   await expect(page.getByText("Page 2 of 2")).toBeVisible();
@@ -651,10 +728,12 @@ test("login and sign-up fit every screen and lead to each other", async ({ brows
     await page.setViewportSize({ width, height: 900 });
     for (const route of ["/login", "/register", "/forgot-password"]) {
       await page.goto(route);
+      await expect(page.getByText("Write it once. Help everyone.")).toHaveCount(0);
+      await expect(page.getByRole("navigation", { name: "Footer" })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${route} at ${width}px`).toBe(0);
       if (width === 375 || width === 1440) {
         await page.waitForTimeout(450); // the form fades in
-        await page.screenshot({ path: `test-results/shots/auth_${width}${route.replace("/", "_")}.png` });
+        await page.screenshot({ path: `test-results/shots/auth_${width}${route.replace("/", "_")}.png`, fullPage: true });
       }
     }
   }
@@ -668,4 +747,152 @@ test("login and sign-up fit every screen and lead to each other", async ({ brows
   await page.getByLabel("Password").fill(demoPassword);
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/upload/);
+});
+
+test("Notebook: select, cut, copy and paste", async ({ browser }) => {
+  const page = await session(browser);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 1280, height: 1300 });
+  await page.goto("/notebook/new");
+  const tool = (name: string) => page.getByRole("button", { name, exact: true });
+  const items = (index = 0) => page.evaluate((i) => (JSON.parse(localStorage.getItem("notebook:draft") ?? "{}").pages?.[i] ?? []) as Array<{ k: string; text?: string; font?: string; pts?: number[] }>, index);
+  const count = (n: number, index = 0) => expect.poll(async () => (await items(index)).length).toBe(n);
+  const box = (await page.getByRole("img", { name: "Page 1" }).boundingBox())!;
+  const drag = async (x0: number, y0: number, x1: number, y1: number) => {
+    await page.mouse.move(box.x + x0, box.y + y0);
+    await page.mouse.down();
+    await page.mouse.move(box.x + x1, box.y + y1, { steps: 4 });
+    await page.mouse.up();
+  };
+
+  await expect(tool("Copy")).toBeDisabled();
+  await drag(60, 60, 200, 80);
+  await drag(60, 110, 200, 130);
+  await tool("Type text").click();
+  await page.mouse.click(box.x + 60, box.y + 200);
+  await page.getByLabel("Text on page").fill("Copy these words");
+  await tool("Select and move").click();
+  await count(3);
+
+  // A box around everything selects all three; pasting adds them again.
+  await drag(20, 20, 400, 260);
+  await page.screenshot({ path: "test-results/shots/notebook_select.png" });
+  await tool("Copy").click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Copy these words");
+  await tool("Paste").click();
+  await count(6);
+  await page.keyboard.press("Delete");
+  await count(3);
+
+  // Cut from one page, paste on the next.
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Control+x");
+  await count(0);
+  await tool("Add page").click();
+  await page.keyboard.press("Control+v");
+  await count(3, 1);
+
+  // Words copied in another program arrive as text, and selected text can be restyled.
+  await page.evaluate(() => navigator.clipboard.writeText("From somewhere else"));
+  await tool("Paste").click();
+  await count(4, 1);
+  await page.getByRole("combobox", { name: "Font", exact: true }).click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: "test-results/shots/notebook_fonts.png" });
+  await page.getByRole("option", { name: "Homemade Apple" }).click();
+  await expect.poll(async () => (await items(1)).at(-1)).toMatchObject({ text: "From somewhere else", font: "apple" });
+
+  // While typing, the buttons act on the words themselves.
+  await tool("Type text").click();
+  await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+  await page.mouse.click(box.x + 60, box.y + 600);
+  await page.getByLabel("Text on page").fill("half");
+  await page.keyboard.press("Control+a");
+  await tool("Copy").click();
+  await page.keyboard.press("End");
+  await tool("Paste").click();
+  await expect(page.getByLabel("Text on page")).toHaveValue("halfhalf");
+
+  // The lists also work from the keyboard.
+  await page.keyboard.press("Escape");
+  const size = page.getByRole("combobox", { name: "Text size", exact: true });
+  await size.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(size).toHaveText("32");
+  await size.click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: "test-results/shots/notebook_sizes.png" });
+});
+
+test("Notebook: hold to move, resize, and lock in place", async ({ browser }) => {
+  const page = await session(browser);
+  await page.setViewportSize({ width: 1280, height: 1300 });
+  await page.goto("/notebook/new");
+  // Only the links are shown under the notebook; other pages keep the panel.
+  await expect(page.getByRole("navigation", { name: "Footer" })).toBeVisible();
+  await expect(page.getByText("Write it once. Help everyone.")).toHaveCount(0);
+
+  const tool = (name: string) => page.getByRole("button", { name, exact: true });
+  type Saved = { k: string; x: number; y: number; w?: number; locked?: boolean };
+  const items = () => page.evaluate(() => (JSON.parse(localStorage.getItem("notebook:draft") ?? "{}").pages?.[0] ?? []) as Saved[]);
+  const first = async () => (await items())[0];
+  const box = (await page.getByRole("img", { name: "Page 1" }).boundingBox())!;
+  const at = (x: number, y: number) => [box.x + x, box.y + y] as const;
+  const drag = async (from: readonly [number, number], to: readonly [number, number], hold = 0) => {
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    if (hold) await page.waitForTimeout(hold);
+    await page.mouse.move(...to, { steps: 5 });
+    await page.mouse.up();
+  };
+
+  // While typing, the window moves by its title bar and the text stays.
+  await tool("Write code").click();
+  await page.mouse.click(...at(40, 60));
+  await page.keyboard.type("int a;");
+  await drag(at(300, 58), at(340, 258));
+  await expect(page.getByLabel("Code on page")).toHaveValue("int a;");
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await first())?.y).toBeGreaterThan(280);
+  const placed = await first();
+
+  // Holding it with the pen picks it up instead of drawing.
+  await tool("Pen").click();
+  const grab = at(placed.x * 0.768 + 120, placed.y * 0.768 + 50);
+  await drag(grab, [grab[0] + 60, grab[1] + 150], 550);
+  await expect.poll(async () => (await first()).y).toBeGreaterThan(placed.y + 150);
+  expect(await items()).toHaveLength(1);
+  const moved = await first();
+  await page.screenshot({ path: "test-results/shots/notebook_hold.png" });
+
+  // Locked, it cannot be moved, erased or deleted.
+  await tool("Lock in place").click();
+  await expect.poll(async () => (await first()).locked).toBe(true);
+  await page.screenshot({ path: "test-results/shots/notebook_lock.png" });
+  const held = [grab[0] + 60, grab[1] + 150] as const;
+  await drag(held, [held[0], held[1] - 200], 550);
+  await expect(page.getByText("This is locked in place").first()).toBeVisible();
+  await tool("Eraser").click();
+  await page.mouse.click(...held);
+  await tool("Select and move").click();
+  await page.mouse.click(...held);
+  await page.keyboard.press("Delete");
+  await page.waitForTimeout(400);
+  expect(await first()).toMatchObject({ x: moved.x, y: moved.y, locked: true });
+
+  // Unlocked, its right edge changes the width.
+  await tool("Unlock").click();
+  await expect.poll(async () => (await first()).locked).toBeUndefined();
+  const now = await first();
+  const edge = at((now.x + Math.min(now.w!, 980 - now.x)) * 0.768, now.y * 0.768 + 61);
+  await drag(edge, [edge[0] - 200, edge[1]]);
+  await expect.poll(async () => (await first()).w).toBeLessThan(now.w! - 150);
+
+  // The big closing panel belongs to the homepage only.
+  await page.goto("/about");
+  await expect(page.getByText("Write it once. Help everyone.")).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.getByText("Write it once. Help everyone.")).toBeVisible();
 });

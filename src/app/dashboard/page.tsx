@@ -41,7 +41,7 @@ export default async function Overview() {
 
   return (
     <>
-      <PageHeader title={`Hello, ${user.displayName.split(" ")[0]}`} description={`${user.email} · member since ${formatDate(user.createdAt)}`}
+      <PageHeader title={`Hello, ${user.username}`} description={`${user.email} · member since ${formatDate(user.createdAt)}`}
         actions={<Link href="/upload" className="btn btn-primary"><Upload className="size-4" />Upload</Link>} />
       <ul className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-3">
         {tiles.map(([label, value, href]) => {

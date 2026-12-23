@@ -8,6 +8,7 @@ import { cn, formatBytes, plural } from "@/lib/utils";
 import { createNote, updateNote } from "@/server/actions/notes";
 import type { Taxonomy } from "@/server/queries";
 import { ActionForm, Field, FieldError, Submit } from "./form";
+import { UniversityField } from "./university-field";
 
 export type NoteDefaults = {
   id: string; title: string; description: string; keywords: string; courseCode: string;
@@ -205,7 +206,7 @@ export function NoteForm({ taxonomy, maxMb, note, university }: { taxonomy: Taxo
         <Field as="select" label="Category" name="categoryId" required defaultValue={note?.categoryId ?? ""}>{options(taxonomy.categories, "Choose a category")}</Field>
         {university
           ? <div><p className="label">University</p><p className="rounded-xl bg-brand-soft px-3.5 py-2.5 text-[0.9375rem]">{university}</p></div>
-          : <Field as="select" label="University" name="universityId" optional defaultValue={note?.universityId ?? ""}>{options(taxonomy.universities, "Not specified")}</Field>}
+          : <UniversityField universities={taxonomy.universities} defaultValue={note?.universityId} optional />}
         <Field as="select" label="Department" name="departmentId" optional defaultValue={note?.departmentId ?? ""}>{options(taxonomy.departments, "From the subject")}</Field>
         <Field label="Course code" name="courseCode" optional maxLength={20} list="course-codes" defaultValue={note?.courseCode} placeholder="CSE 2215" />
         <datalist id="course-codes">{codes.map((c) => <option key={c} value={c} />)}</datalist>

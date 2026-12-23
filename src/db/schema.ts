@@ -38,6 +38,12 @@ export const departments = pgTable("departments", {
   slug: text("slug").notNull().unique(),
 });
 
+/** Which departments each university has. */
+export const universityDepartments = pgTable("university_departments", {
+  universityId: integer("university_id").notNull().references(() => universities.id, { onDelete: "cascade" }),
+  departmentId: integer("department_id").notNull().references(() => departments.id, { onDelete: "cascade" }),
+}, (t) => [primaryKey({ columns: [t.universityId, t.departmentId] })]);
+
 export const subjects = pgTable("subjects", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),

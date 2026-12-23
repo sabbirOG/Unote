@@ -8,6 +8,8 @@ export const DEFAULT_SETTINGS = {
   requireLoginToDownload: false,
   maxUploadMb: 25,
   announcement: "",
+  /** Shown on the terms and guidelines pages. */
+  contactEmail: "",
 };
 export type Settings = typeof DEFAULT_SETTINGS;
 
