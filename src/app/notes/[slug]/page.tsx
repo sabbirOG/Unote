@@ -44,6 +44,7 @@ export default async function NotePage({ params }: Props) {
   const fileUrl = `/api/notes/${note.id}/file`;
   const settings = await getSettings();
   const mustSignIn = !user && settings.requireLoginToDownload;
+  const signInToDownload = mustSignIn || (!user && settings.downloadNeedsAccount);
 
   if (approved && !isOwner) {
     after(() => db.update(notes).set({ viewCount: sql`${notes.viewCount} + 1` }).where(eq(notes.id, note.id)));
@@ -109,7 +110,7 @@ export default async function NotePage({ params }: Props) {
       </header>
 
       <div className="mt-6 flex flex-wrap items-center gap-2">
-        {mustSignIn
+        {signInToDownload
           ? <Link className="btn btn-primary" href={`/login?next=/notes/${note.slug}`}><Download className="size-4" />Log in to download</Link>
           : <a className="btn btn-primary" href={`${fileUrl}?download=1`} download><Download className="size-4" />Download</a>}
         {approved
@@ -140,7 +141,7 @@ export default async function NotePage({ params }: Props) {
               <div className="card p-10 text-center">
                 <FileText className="mx-auto size-8 text-brand" />
                 <p className="mt-3 font-semibold">{note.fileName}</p>
-                <p className="mt-1 text-sm text-muted">{FILE_TYPES[note.fileExt]?.label} files have no in-browser preview. Download to open it.</p>
+                <p className="mt-1 text-sm text-muted">{FILE_TYPES[note.fileExt]?.label} files have no in-browser preview. {signInToDownload ? "Log in and download it to open it." : "Download to open it."}</p>
               </div>
             )}
           </section>

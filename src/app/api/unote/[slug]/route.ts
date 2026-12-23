@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { UNOTE_MAX_CHARS } from "@/lib/constants";
+import { isPrivate } from "@/lib/unote";
 import { sameOrigin } from "@/server/http";
 import { allow, clientIp } from "@/server/rate-limit";
 import { readShare, revisionOf, validSlug, writeShare } from "@/server/unote";
+import { claimOwner } from "@/server/unote-owner";
 
 export const maxDuration = 30;
 const HOLD_MS = 20_000;
@@ -45,5 +47,7 @@ export async function POST(request: Request, { params }: Context) {
   // Generous because a whole campus can share one address, and typing saves a few times a second.
   if (!(await allow(`unote:${await clientIp()}`, 6000, 600))) return fail("Saving too often. Wait a moment.", 429);
   const { content, base, writer } = data.data;
-  return NextResponse.json(await writeShare(slug, content, base, writer));
+  // Whoever writes a private page into being owns it.
+  const owner = base === 0 && isPrivate(slug) ? await claimOwner() : null;
+  return NextResponse.json(await writeShare(slug, content, base, writer, owner));
 }

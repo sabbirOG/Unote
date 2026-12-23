@@ -21,7 +21,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const download = query.has("download");
   // The in-page viewer asks for opaque bytes: download managers hijack responses that look like a PDF file.
   const preview = !download && query.has("preview");
-  if (!user && (await getSettings()).requireLoginToDownload) {
+  const settings = await getSettings();
+  // Anything but the viewer's own request hands over the file, so it counts as a download.
+  if (!user && (settings.requireLoginToDownload || (settings.downloadNeedsAccount && !preview))) {
     return NextResponse.redirect(new URL(`/login?next=/notes/${note.slug}`, request.url));
   }
   const ip = await clientIp();

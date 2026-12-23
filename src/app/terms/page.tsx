@@ -14,7 +14,7 @@ const sections: PolicySection[] = [
     <p>You may not use the site if we suspended your account and have not restored it, or if the law forbids you from using it.</p>
   </> },
   { id: "account", title: "Your account", body: <>
-    <p>You can browse the library and use Unote without an account. You need one to upload, publish a notebook, save, review, comment or report.</p>
+    <p>You can browse the library and use Unote without an account. You need one to download files, upload, publish a notebook, save, review, comment or report.</p>
     <ul>
       <li>Give a correct email address. It is the only way to reset a forgotten password.</li>
       <li>Choose the university you really attend. Your notes are filed under it for your classmates.</li>

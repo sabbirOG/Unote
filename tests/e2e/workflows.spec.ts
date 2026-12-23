@@ -975,3 +975,60 @@ test("a private Unote link cannot be found by its name", async ({ browser }) => 
   await expect(stranger.getByLabel("Page text")).toHaveValue("started in public");
   await expect(stranger.getByText("Private link. Only people")).toBeVisible();
 });
+
+test("visitors can read a resource but need an account to download it", async ({ browser }) => {
+  const visitor = await session(browser);
+  await visitor.goto("/notes");
+  await visitor.locator("article a").filter({ hasText: "CPU scheduling algorithms compared" }).click();
+  await expect(visitor.getByText("Page 1 of 1")).toBeVisible(); // the preview still works
+  await expect(visitor.getByRole("link", { name: "Download", exact: true })).toHaveCount(0);
+  await visitor.getByRole("link", { name: "Log in to download" }).click();
+  await expect(visitor).toHaveURL(/\/login\?next=/);
+
+  const member = await session(browser, "maya@unote.test");
+  await member.goto("/notes?q=CPU+scheduling");
+  await member.locator("article a").first().click();
+  const file = await member.getByRole("link", { name: "Download", exact: true }).getAttribute("href");
+  expect((await member.request.get(file!)).headers()["content-disposition"]).toContain("attachment");
+
+  // The address of the file itself does not get a visitor around it.
+  for (const url of [file!, file!.split("?")[0]]) {
+    const response = await visitor.request.get(url, { maxRedirects: 0 });
+    expect(response.status(), url).toBeGreaterThanOrEqual(300);
+    expect(response.headers()["location"]).toContain("/login");
+  }
+  expect((await visitor.request.get(`${file!.split("?")[0]}?preview=1`)).status()).toBe(200);
+});
+
+test("the maker of a private Unote page can take access back", async ({ browser }) => {
+  const owner = await session(browser);
+  await owner.goto("/unote");
+  await owner.getByLabel("Page name").fill("study");
+  await owner.getByRole("button", { name: "Open page" }).click();
+  await expect(owner).toHaveURL(/\/unote\/study--[a-z0-9]{16}$/);
+  const old = owner.url();
+  await owner.getByLabel("Page text").fill("for the group");
+  await expect(owner.getByText("Saved", { exact: true })).toBeVisible();
+
+  const friend = await session(browser);
+  await friend.goto(old);
+  await expect(friend.getByLabel("Page text")).toHaveValue("for the group");
+  await expect(friend.getByRole("button", { name: "Revoke access" })).toHaveCount(0);
+
+  await owner.getByRole("button", { name: "Revoke access" }).click();
+  await owner.getByRole("button", { name: "Revoke and get a new link" }).click();
+  await expect(owner).not.toHaveURL(old);
+  await expect(owner).toHaveURL(/\/unote\/study--[a-z0-9]{16}$/);
+  await expect(owner.getByLabel("Page text")).toHaveValue("for the group");
+
+  // The friend's open page closes by itself, and the old link stays closed.
+  await expect(friend.getByRole("heading", { name: "Access removed" })).toBeVisible({ timeout: 8000 });
+  await friend.reload();
+  await expect(friend.getByRole("heading", { name: "Access removed" })).toBeVisible();
+  await expect(friend.getByText("for the group")).toHaveCount(0);
+  const written = await friend.request.post(old.replace("/unote/", "/api/unote/"), {
+    headers: { origin: new URL(old).origin },
+    data: { content: "again", base: 0, writer: { id: "abcdefgh12", caret: 0 } },
+  });
+  expect(await written.json()).toEqual({ status: "revoked" });
+});

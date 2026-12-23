@@ -23,7 +23,8 @@ export default async function AdminSettings() {
             <h2 className="text-xl font-semibold">Access</h2>
             {toggle("autoApprove", "Publish uploads without review", "New and edited resources go live immediately.", s.autoApprove)}
             {toggle("allowRegistration", "Allow new registrations", "Turn off to stop new accounts.", s.allowRegistration)}
-            {toggle("requireLoginToDownload", "Require an account to preview and download", "Visitors can still see titles and descriptions.", s.requireLoginToDownload)}
+            {toggle("downloadNeedsAccount", "Require an account to download", "Visitors can still read files in the browser.", s.downloadNeedsAccount)}
+            {toggle("requireLoginToDownload", "Require an account to read files too", "Visitors see only titles and descriptions.", s.requireLoginToDownload)}
           </section>
           <section className="card space-y-5 p-6">
             <h2 className="text-xl font-semibold">Site</h2>

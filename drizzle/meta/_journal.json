@@ -36,6 +36,13 @@
       "when": 1797995786680,
       "tag": "0004_tricky_gideon",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798049955806,
+      "tag": "0005_nifty_thaddeus_ross",
+      "breakpoints": true
     }
   ]
 }

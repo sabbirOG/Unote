@@ -1,4 +1,4 @@
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { Trash2 } from "lucide-react";
 import Link from "next/link";
 import { ConfirmAction } from "@/components/confirm";
@@ -10,7 +10,7 @@ import { requireAdmin } from "@/server/auth";
 
 export default async function AdminUnote() {
   await requireAdmin();
-  const list = await db.select().from(schema.pads).orderBy(desc(schema.pads.updatedAt)).limit(100);
+  const list = await db.select().from(schema.pads).where(eq(schema.pads.revoked, false)).orderBy(desc(schema.pads.updatedAt)).limit(100);
   return (
     <>
       <PageHeader title="Unote" description="Unote pages are public. Remove any that are abused." />

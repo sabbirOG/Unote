@@ -158,6 +158,7 @@ export async function saveSettings(_: FormState, form: FormData): Promise<FormSt
   const { data, error } = parse(z.object({
     autoApprove: flag,
     allowRegistration: flag,
+    downloadNeedsAccount: flag,
     requireLoginToDownload: flag,
     maxUploadMb: z.preprocess(Number, z.number().int().min(1).max(HARD_MAX_UPLOAD_MB, `At most ${HARD_MAX_UPLOAD_MB} MB`)),
     announcement: z.string().trim().max(200),

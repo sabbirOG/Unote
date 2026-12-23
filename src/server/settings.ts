@@ -5,6 +5,9 @@ import { HARD_MAX_UPLOAD_MB } from "@/lib/constants";
 export const DEFAULT_SETTINGS = {
   autoApprove: false,
   allowRegistration: true,
+  /** Visitors can read files in the browser, but need an account to download them. */
+  downloadNeedsAccount: true,
+  /** Stricter: visitors cannot read files either. */
   requireLoginToDownload: false,
   maxUploadMb: 25,
   announcement: "",

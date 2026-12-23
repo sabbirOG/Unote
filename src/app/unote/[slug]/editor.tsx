@@ -9,7 +9,9 @@ import { UNOTE_MAX_CHARS } from "@/lib/constants";
 import { mergeText, moveCaret } from "@/lib/merge";
 import { isPrivate, KEY_LENGTH, KEY_LETTERS, pageName, privateSlug, type SaveResult, type Share } from "@/lib/unote";
 import { toast } from "@/components/toaster";
-import { rememberPage } from "../recent";
+import { forgetPage, rememberPage } from "../recent";
+import { Dialog } from "@/components/dialog";
+import { revokeShare } from "@/server/actions/unote";
 
 type Status = "saved" | "saving" | "conflict" | "error" | "paused";
 
@@ -24,9 +26,13 @@ const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const count = (n: number) => `${n.toLocaleString("en")} / ${UNOTE_MAX_CHARS.toLocaleString("en")} characters · anyone with the link can edit`;
 const TEXT = "field h-[60vh] min-h-60 p-5 leading-7 [scrollbar-gutter:stable] whitespace-pre-wrap break-words";
 
-export function ShareEditor({ slug, initial }: { slug: string; initial: Share }) {
+export function ShareEditor({ slug, initial, owner }: { slug: string; initial: Share; owner: boolean }) {
   const router = useRouter();
   const hidden = isPrivate(slug);
+  const [revoked, setRevoked] = useState(Boolean(initial.revoked));
+  const [revoking, setRevoking] = useState(false);
+  /** Set once this page is closed to us, so nothing more is sent or fetched. */
+  const gone = useRef(Boolean(initial.revoked));
   const [status, setStatus] = useState<Status>("saved");
   const [message, setMessage] = useState("");
   const [empty, setEmpty] = useState(!initial.content);
@@ -80,9 +86,18 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
     if (position !== null) peerTimer.current = setTimeout(() => setPeer(null), 8000);
   }, []);
 
+  const lock = useCallback(() => {
+    gone.current = true;
+    latest.current = synced.current = "";
+    setRevoked(true);
+    forgetPage(slug);
+  }, [slug]);
+
   /** Fold someone else's version into ours. */
   const receive = useCallback((remote: Share) => {
     changedAt.current = Date.now();
+    if (gone.current) return;
+    if (remote.revoked) return lock();
     if (remote.revision === 0) {
       // Removed by a moderator: do not put it back from this tab.
       revision.current = 0;
@@ -110,12 +125,12 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
     show(merged.text);
     if (remote.writer) showPeer(moveCaret(remote.content, merged.text, remote.writer.caret));
     if (merged.text === remote.content) saved();
-  }, [me, show, showPeer, saved]);
+  }, [me, show, showPeer, saved, lock]);
 
   const save = useCallback(async function run() {
     clearTimeout(timer.current);
     timer.current = undefined;
-    if (saving.current || theirs.current || latest.current === synced.current) return;
+    if (gone.current || saving.current || theirs.current || latest.current === synced.current) return;
     saving.current = true;
     sentAt.current = Date.now();
     const sending = latest.current;
@@ -131,6 +146,8 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
         synced.current = sending;
         revision.current = result.revision;
         saved();
+      } else if (result.status === "revoked") {
+        if (!gone.current) lock();
       } else if (result.status === "conflict") {
         // Changing the text under a half-typed character breaks input methods; the next save tries again.
         if (composing.current) await sleep(200);
@@ -149,7 +166,7 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
     }
     // Anything typed or merged while the request was in flight goes out next. Failures wait a moment.
     if (!theirs.current && latest.current !== synced.current) timer.current ??= setTimeout(run, failed ? 2000 : SEND_MS);
-  }, [slug, me, receive, saved]);
+  }, [slug, me, receive, saved, lock]);
 
   function change(value: string) {
     changedAt.current = Date.now();
@@ -169,7 +186,7 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
     async function listen() {
       // Lets the page finish loading before a request is left open.
       await sleep(900);
-      while (alive) {
+      while (alive && !gone.current) {
         if (document.hidden || saving.current || theirs.current || composing.current) { await sleep(150); continue; }
         if (latest.current !== synced.current) { void save(); await sleep(150); continue; }
         const quiet = Date.now() - changedAt.current;
@@ -216,7 +233,26 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
     };
   }, [slug, save, receive]);
 
-  useEffect(() => { if (hidden) rememberPage(slug); }, [hidden, slug]);
+  useEffect(() => {
+    if (!hidden) return;
+    if (initial.revoked) forgetPage(slug);
+    else rememberPage(slug);
+  }, [hidden, slug, initial.revoked]);
+
+  async function revoke() {
+    setRevoking(true);
+    await save();
+    gone.current = true;
+    const result = await revokeShare(slug).catch(() => ({ error: "Could not revoke access. Check your connection." }));
+    if ("error" in result) {
+      gone.current = false;
+      setRevoking(false);
+      return toast(result.error, "error");
+    }
+    forgetPage(slug);
+    toast("Old link closed. Share the new link with people who should still have access.");
+    router.replace(`/unote/${result.slug}`);
+  }
 
   async function copyToPrivate() {
     const key = Array.from(crypto.getRandomValues(new Uint8Array(KEY_LENGTH)), (b) => KEY_LETTERS[b % 32]).join("");
@@ -250,6 +286,17 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
     }
   }
 
+  if (revoked) {
+    return (
+      <div className="container-page max-w-xl py-16 text-center">
+        <Lock className="mx-auto size-8 text-muted" aria-hidden />
+        <h1 className="mt-4 text-2xl font-semibold">Access removed</h1>
+        <p className="mt-2 text-muted">The person who made this page has closed this link. Ask them for a new one if you still need it.</p>
+        <Link href="/unote" className="btn btn-primary mt-6">Make your own page</Link>
+      </div>
+    );
+  }
+
   return (
     <div className="container-page flex flex-col gap-3 py-6">
       <div className="flex flex-wrap items-center gap-3">
@@ -272,7 +319,17 @@ export function ShareEditor({ slug, initial }: { slug: string; initial: Share })
       </div>
       <div className={hidden ? "flex items-center gap-2 text-sm text-muted" : "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-brand-soft px-4 py-2.5 text-sm"}>
         {hidden
-          ? <><Lock className="size-4 shrink-0" aria-hidden />Private link. Only people you give it to can open this page.</>
+          ? <>
+            <span className="flex min-w-0 flex-1 items-center gap-2"><Lock className="size-4 shrink-0" aria-hidden />Private link. Only people you give it to can open this page.</span>
+            {owner && (
+              <Dialog title="Revoke access?" description="This link stops working for everyone you shared it with, and your text moves to a new link. Text they already copied stays with them."
+                triggerClassName="btn btn-secondary btn-sm" trigger={<><Lock className="size-4" />Revoke access</>}>
+                <div className="flex justify-end">
+                  <button type="button" className="btn border-danger bg-danger text-white" disabled={revoking} onClick={() => void revoke()}>{revoking && <Loader2 className="size-4 animate-spin" />}Revoke and get a new link</button>
+                </div>
+              </Dialog>
+            )}
+          </>
           : <>
             <span className="flex min-w-0 flex-1 items-center gap-2"><Globe className="size-4 shrink-0" aria-hidden />Public page. Anyone who guesses the name “{slug}” can read and change it.</span>
             <button type="button" className="btn btn-dark btn-sm" onClick={() => void copyToPrivate()}><Lock className="size-4" />Make a private copy</button>

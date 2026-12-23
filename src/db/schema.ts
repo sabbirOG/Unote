@@ -199,6 +199,10 @@ export const pads = pgTable("pads", {
   content: text("content").notNull().default(""),
   revision: integer("revision").notNull().default(0),
   writer: jsonb("writer").$type<Writer>(),
+  /** Hash of the cookie of the browser that made a private page. */
+  owner: text("owner"),
+  /** The owner closed this address. Kept so it cannot be reused. */
+  revoked: boolean("revoked").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

@@ -1,9 +1,10 @@
 /** Who made the latest change, and where their cursor was. `id` is random for each open tab. */
 export type Writer = { id: string; caret: number };
-export type Share = { content: string; revision: number; writer: Writer | null };
+export type Share = { content: string; revision: number; writer: Writer | null; revoked?: boolean };
 export type SaveResult =
   | { status: "saved"; revision: number }
   | ({ status: "conflict" } & Share)
+  | { status: "revoked" }
   | { status: "error"; message: string };
 
 // A private page carries a long random key in its address, so knowing or guessing the name is not enough.
