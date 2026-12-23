@@ -4,12 +4,14 @@ import { redirect } from "next/navigation";
 import { AuthTabs } from "@/components/auth-tabs";
 import { AuthField } from "@/components/auth-field";
 import { ActionForm, FieldError, Submit } from "@/components/form";
+import { Turnstile } from "@/components/turnstile";
 import { UniversityField } from "@/components/university-field";
 import { safeNext } from "@/lib/utils";
 import { register } from "@/server/actions/auth";
 import { getUser } from "@/server/auth";
 import { getTaxonomy } from "@/server/queries";
 import { getSettings } from "@/server/settings";
+import { turnstileSiteKey } from "@/server/turnstile";
 
 export const metadata: Metadata = { title: "Create an account", robots: { index: false } };
 
@@ -33,6 +35,7 @@ export default async function RegisterPage({ searchParams }: { searchParams: Pro
           <AuthField icon="password" label="Password" name="password" type="password" autoComplete="new-password" required hint="At least 8 characters with a letter and a number" />
         </div>
         <UniversityField look="soft" universities={universities} required allowNone />
+        <Turnstile siteKey={turnstileSiteKey()} />
         <div className="flex flex-col items-center justify-between gap-4 pt-1 sm:flex-row">
           <div>
           <label className="flex items-start gap-2 text-sm">

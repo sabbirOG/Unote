@@ -1,3 +1,4 @@
+import { passedBotCheck, turnstileSiteKey } from "../../src/server/turnstile";
 import { cleanName, isPrivate, pageName, privateSlug } from "../../src/lib/unote";
 import { matchUniversities } from "../../src/lib/match";
 import { universities } from "../../scripts/universities";
@@ -168,5 +169,35 @@ describe("Private Unote links", () => {
   it("never mistakes a typed name for a private link", () => {
     expect(isPrivate(cleanName(`arif--${key}`))).toBe(false);
     expect(isPrivate("arif")).toBe(false);
+  });
+});
+
+describe("Bot check", () => {
+  const form = (token?: string) => {
+    const f = new FormData();
+    if (token) f.set("cf-turnstile-response", token);
+    return f;
+  };
+  it("is off without both keys and strict with them", async () => {
+    delete process.env.TURNSTILE_SITE_KEY;
+    delete process.env.TURNSTILE_SECRET_KEY;
+    expect(turnstileSiteKey()).toBeUndefined();
+    expect(await passedBotCheck(form(), "1.1.1.1")).toBe(true);
+
+    process.env.TURNSTILE_SITE_KEY = "site";
+    process.env.TURNSTILE_SECRET_KEY = "secret";
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (_: unknown, init: { body: URLSearchParams }) => Response.json({ success: init.body.get("response") === "good" })) as typeof fetch;
+    try {
+      expect(await passedBotCheck(form(), "1.1.1.1")).toBe(false);
+      expect(await passedBotCheck(form("bad"), "1.1.1.1")).toBe(false);
+      expect(await passedBotCheck(form("good"), "1.1.1.1")).toBe(true);
+      globalThis.fetch = (async () => { throw new Error("offline"); }) as typeof fetch;
+      expect(await passedBotCheck(form("good"), "1.1.1.1")).toBe(false);
+    } finally {
+      globalThis.fetch = real;
+      delete process.env.TURNSTILE_SITE_KEY;
+      delete process.env.TURNSTILE_SECRET_KEY;
+    }
   });
 });

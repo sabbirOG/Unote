@@ -25,6 +25,7 @@ export function ActionForm({
     return result;
   }, null);
   const ref = useRef<HTMLFormElement>(null);
+  const waiting = useRef(false);
 
   useEffect(() => {
     if (state?.ok && resetOnSuccess) ref.current?.reset();
@@ -41,8 +42,20 @@ export function ActionForm({
           // Submit manually so typed values survive a validation error.
           e.preventDefault();
           const submitter = (e.nativeEvent as SubmitEvent).submitter;
-          const data = new FormData(e.currentTarget, submitter);
-          startTransition(() => dispatch(data));
+          const form = e.currentTarget;
+          const send = () => startTransition(() => dispatch(new FormData(form, submitter)));
+          // A bot check gives a new pass a moment after each try; sending before it arrives would fail.
+          const ready = () => !form.querySelector("[data-bot-check]") || Boolean(form.querySelector<HTMLInputElement>('[name="cf-turnstile-response"]')?.value);
+          if (ready()) return send();
+          if (waiting.current) return;
+          waiting.current = true;
+          const until = Date.now() + 8000;
+          const timer = setInterval(() => {
+            if (!ready() && Date.now() < until) return;
+            clearInterval(timer);
+            waiting.current = false;
+            send();
+          }, 100);
         }}
       >
         {state?.error && !toastErrors && (

@@ -12,6 +12,7 @@ import { sendMail } from "../mail";
 import { allow, clientIp, TOO_MANY } from "../rate-limit";
 import { getSettings } from "../settings";
 import { universityExists } from "../universities";
+import { BOT_CHECK_FAILED, passedBotCheck } from "../turnstile";
 import { go, isUniqueViolation, parse } from "./shared";
 
 const { users, profiles, sessions, passwordResets } = schema;
@@ -35,6 +36,7 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
   if (error) return error;
   if (data.universityId && !(await universityExists(data.universityId))) return { error: "Choose your university from the list." };
   if (!(await allow(`register:${await clientIp()}`, 10, 3600))) return { error: TOO_MANY };
+  if (!(await passedBotCheck(form, await clientIp()))) return { error: BOT_CHECK_FAILED };
 
   const passwordHash = await hashPassword(data.password);
   let userId: string;
@@ -60,6 +62,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   if (error) return error;
   const ip = await clientIp();
   if (!(await allow(`login:${ip}`, 30, 900)) || !(await allow(`login:${data.email}`, 8, 900))) return { error: TOO_MANY };
+  if (!(await passedBotCheck(form, ip))) return { error: BOT_CHECK_FAILED };
 
   const [user] = await db.select().from(users).where(eq(users.email, data.email));
   // Verify against a dummy hash when the account is unknown so timing does not reveal it.
@@ -82,6 +85,7 @@ export async function requestReset(_: FormState, form: FormData): Promise<FormSt
   if (!(await allow(`reset:${await clientIp()}`, 10, 3600)) || !(await allow(`reset:${data.email}`, 3, 3600))) {
     return { error: TOO_MANY };
   }
+  if (!(await passedBotCheck(form, await clientIp()))) return { error: BOT_CHECK_FAILED };
   const [user] = await db.select({ id: users.id }).from(users)
     .where(and(eq(users.email, data.email), eq(users.status, "active")));
   if (user) {
