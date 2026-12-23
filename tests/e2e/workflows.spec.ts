@@ -200,12 +200,27 @@ test("the department filter puts the chosen university's departments first", asy
   await page.goto("/notes");
   const department = page.getByLabel("Department");
   await expect(department.locator("optgroup")).toHaveCount(0);
-  await page.getByLabel("University").selectOption({ label: "United International University" });
+  const university = page.getByRole("combobox", { name: "University" });
+  await university.fill("uiu");
+  await page.getByRole("option", { name: "United International University" }).click();
   await expect(page).toHaveURL(/university=united-international-university/);
+  await expect(university).toHaveValue("United International University");
   const theirs = department.locator('optgroup[label="At UIU"] option');
   await expect(theirs.filter({ hasText: "Computer Science and Engineering" })).toHaveCount(1);
   expect(await theirs.count()).toBeGreaterThan(3);
   await expect(department.locator('optgroup[label="Other departments"] option').filter({ hasText: "Zoology" })).toHaveCount(1);
+  await page.screenshot({ path: "test-results/shots/filter_department.png" });
+  await university.click();
+  await university.fill("tech");
+  await page.screenshot({ path: "test-results/shots/filter_university.png" });
+  // Unfinished words do not stop the ordinary search button.
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page).not.toHaveURL(/university=/);
+  await university.fill("uiu");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/university=united-international-university/);
+  await page.getByRole("button", { name: "Clear university" }).click();
+  await expect(page).not.toHaveURL(/university=/);
 });
 
 test("search, filters and sorting find the right resources", async ({ browser }) => {

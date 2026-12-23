@@ -3,7 +3,8 @@
 import { Loader2, Search, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
+import { UniversityField } from "@/components/university-field";
 import { FILE_TYPES, SEMESTERS, SORTS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import type { NoteFilters, Taxonomy } from "@/server/queries";
@@ -14,6 +15,7 @@ export function Filters({ values, taxonomy, sort, children }: {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [open, setOpen] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
 
   function apply(form: HTMLFormElement) {
     const params = new URLSearchParams();
@@ -43,7 +45,7 @@ export function Filters({ values, taxonomy, sort, children }: {
   const active = ["university", "department", "subject", "course", "semester", "category", "type"].filter((k) => values[k as keyof NoteFilters]).length;
 
   return (
-    <form action="/notes" onSubmit={(e) => { e.preventDefault(); apply(e.currentTarget); }}
+    <form ref={formRef} action="/notes" onSubmit={(e) => { e.preventDefault(); apply(e.currentTarget); }}
       className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]" role="search">
       <div className="flex flex-wrap gap-2 lg:col-span-2">
         <div className="relative min-w-0 flex-1">
@@ -57,7 +59,8 @@ export function Filters({ values, taxonomy, sort, children }: {
           <SlidersHorizontal className="size-4" />Filters{active > 0 && ` (${active})`}
         </button>
         <div className={cn("mt-3 space-y-3 lg:mt-0 lg:block", !open && "hidden")}>
-          {select("university", "University", taxonomy.universities.map((u) => [u.slug, u.name]))}
+          <UniversityField name="university" universities={taxonomy.universities} defaultValue={university?.id} placeholder="All universities"
+            values={Object.fromEntries(taxonomy.universities.map((u) => [u.id, u.slug]))} onChange={() => apply(formRef.current!)} />
           {theirs.size > 0
             ? select("department", "Department", departmentOptions(false), { label: `At ${university!.shortName || university!.name}`, options: departmentOptions(true) })
             : select("department", "Department", departmentOptions(false))}

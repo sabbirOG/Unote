@@ -2,6 +2,7 @@
 
 import { Check, ChevronDown, Landmark, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { matchUniversities, type UniversityOption } from "@/lib/match";
 import { cn } from "@/lib/utils";
 import { useFormStateContext } from "./form";
@@ -10,15 +11,25 @@ type Row = { value: string; name: string; detail: string };
 const NONE: Row = { value: "none", name: "Mine is not listed", detail: "You can choose one later in settings" };
 
 /** A form field for choosing a university by typing its name, short name or district. */
-export function UniversityField({ universities, defaultValue, required, optional, allowNone, hint, className, look = "field" }: {
+export function UniversityField({ universities, defaultValue, required, optional, allowNone, hint, className, look = "field", name = "universityId", values, onChange, placeholder = "Search by name, short name or district" }: {
   universities: UniversityOption[]; defaultValue?: number | null; required?: boolean; optional?: boolean; allowNone?: boolean; hint?: string; className?: string;
   /** "soft" matches the filled fields of the account pages. */
   look?: "field" | "soft";
+  name?: string;
+  /** What the form sends for each university, when it is not the id. */
+  values?: Record<number, string>;
+  /** For filters: called once a university is chosen or cleared. Half-typed words then do not block the form. */
+  onChange?: () => void;
+  placeholder?: string;
 }) {
   const id = useId();
   const { state } = useFormStateContext();
-  const error = state?.fields?.universityId;
-  const [value, setValue] = useState(defaultValue ? String(defaultValue) : "");
+  const error = state?.fields?.[name];
+  const valueOf = (u: UniversityOption) => values?.[u.id] ?? String(u.id);
+  const [value, setValue] = useState(() => {
+    const u = universities.find((x) => x.id === defaultValue);
+    return u ? valueOf(u) : "";
+  });
   const [text, setText] = useState(universities.find((u) => u.id === defaultValue)?.name ?? "");
   const [open, setOpen] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -30,12 +41,12 @@ export function UniversityField({ universities, defaultValue, required, optional
 
   // Opening the list shows everything; it narrows only once something is typed.
   const found = matchUniversities(universities, searching ? text : "");
-  const rows: Row[] = [...found.map((u) => ({ value: String(u.id), name: u.name, detail: [u.shortName, u.location].filter(Boolean).join(" · ") })), ...(allowNone ? [NONE] : [])];
+  const rows: Row[] = [...found.map((u) => ({ value: valueOf(u), name: u.name, detail: [u.shortName, u.location].filter(Boolean).join(" · ") })), ...(allowNone ? [NONE] : [])];
 
   // Words that were typed but never chosen must not pass as an answer.
   useEffect(() => {
-    input.current?.setCustomValidity(text.trim() && !value ? "Choose your university from the list." : "");
-  }, [text, value]);
+    input.current?.setCustomValidity(!onChange && text.trim() && !value ? "Choose your university from the list." : "");
+  }, [text, value, onChange]);
 
   useEffect(() => {
     const box = list.current;
@@ -54,10 +65,14 @@ export function UniversityField({ universities, defaultValue, required, optional
     setOpen(true);
   }
   function choose(row: Row) {
-    setValue(row.value);
-    setText(row.name);
-    setSearching(false);
-    setOpen(false);
+    // The hidden input must hold the new value before the filter reads the form.
+    flushSync(() => {
+      setValue(row.value);
+      setText(row.name);
+      setSearching(false);
+      setOpen(false);
+    });
+    onChange?.();
   }
   function leave() {
     setOpen(false);
@@ -67,7 +82,7 @@ export function UniversityField({ universities, defaultValue, required, optional
     if (!q || value) return;
     const same = universities.filter((u) => u.name.toLowerCase() === q);
     const exact = same.length ? same : universities.filter((u) => u.shortName.toLowerCase() === q);
-    if (exact.length === 1) { setValue(String(exact[0].id)); setText(exact[0].name); }
+    if (exact.length === 1) choose({ value: valueOf(exact[0]), name: exact[0].name, detail: "" });
   }
   function key(e: KeyboardEvent) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -86,21 +101,22 @@ export function UniversityField({ universities, defaultValue, required, optional
   return (
     <div className={className} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) leave(); }}>
       <label htmlFor={id} className={look === "soft" ? "mb-2 block text-sm font-semibold" : "label"}>University{optional && <span className="ml-1 font-normal text-muted">(optional)</span>}</label>
-      <input type="hidden" name="universityId" value={value} />
+      <input type="hidden" name={name} value={value} />
       <div ref={root} className="relative">
         <Landmark className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted" aria-hidden />
-        <input ref={input} id={id} value={text} required={required} placeholder="Search by name, short name or district" autoComplete="off" spellCheck={false}
+        <input ref={input} id={id} value={text} required={required} placeholder={placeholder} autoComplete="off" spellCheck={false}
           role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={open && rows[active] ? `${id}-${active}` : undefined}
           aria-invalid={Boolean(error)} aria-describedby={error || hint ? `${id}-d` : undefined}
           onFocus={(e) => { e.target.select(); show(); }} onClick={show} onKeyDown={key}
           onChange={(e) => { show(); setText(e.target.value); setValue(""); setSearching(true); setActive(0); }}
           className={cn("truncate", look === "soft" ? cn("h-14 w-full rounded-2xl bg-paper outline-none ring-1 transition-shadow placeholder:text-muted/60 focus:ring-2", error ? "ring-danger" : "ring-ink") : "field")} style={{ paddingLeft: "2.9rem", paddingRight: "2.9rem" }} />
         {text
-          ? <button type="button" aria-label="Clear university" onClick={() => { setText(""); setValue(""); setSearching(true); setActive(0); input.current?.focus(); }} className="absolute top-1/2 right-2.5 grid size-8 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-brand-soft hover:text-ink"><X className="size-4" /></button>
+          ? <button type="button" aria-label="Clear university" onClick={() => { flushSync(() => { setText(""); setValue(""); setSearching(true); setActive(0); }); if (value) onChange?.(); input.current?.focus(); }} className="absolute top-1/2 right-2.5 grid size-8 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-brand-soft hover:text-ink"><X className="size-4" /></button>
           : <ChevronDown className={cn("pointer-events-none absolute top-1/2 right-4 size-4 -translate-y-1/2 text-muted transition-transform", open && "rotate-180")} aria-hidden />}
         {open && (
           // Pressing in the list keeps the cursor in the search box.
-          <div onMouseDown={(e) => e.preventDefault()} className={cn("absolute inset-x-0 z-30 overflow-hidden rounded-3xl border border-line bg-surface shadow-xl", above ? "bottom-full mb-2" : "top-full mt-2")}>
+          <div onMouseDown={(e) => e.preventDefault()} className={cn("absolute inset-x-0 z-30", onChange && "lg:right-auto lg:w-96",
+            " overflow-hidden rounded-3xl border border-line bg-surface shadow-xl", above ? "bottom-full mb-2" : "top-full mt-2")}>
             <p role="status" className="border-b border-line px-5 py-2 text-xs font-semibold text-muted">
               {!searching || !text.trim() ? `${universities.length} universities` : found.length ? `${found.length} found` : "Nothing matches. Try a shorter word."}
             </p>
