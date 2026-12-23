@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { FormState } from "@/lib/constants";
+import { logUser } from "../activity";
 import { getUser } from "../auth";
 import { joinUniversity, universityExists } from "../universities";
 import { parse } from "./shared";
@@ -24,6 +25,7 @@ export async function updateProfile(_: FormState, form: FormData): Promise<FormS
   if (data.universityId && !(await universityExists(data.universityId))) return { error: "Choose your university from the list." };
   if (data.universityId && !user.universityId) await joinUniversity(user.id, data.universityId);
   await db.update(schema.profiles).set(data).where(eq(schema.profiles.userId, user.id));
+  await logUser(user.id, "profile.update");
   revalidatePath("/", "layout");
   return { ok: "Profile updated." };
 }

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { REPORT_REASONS, type FormState } from "@/lib/constants";
+import { logUser } from "../activity";
 import { getUser } from "../auth";
 import { allow, TOO_MANY } from "../rate-limit";
 import { parse } from "./shared";
@@ -14,7 +15,7 @@ const SIGN_IN: FormState = { error: "Sign in to do that." };
 
 async function approvedNote(id: string) {
   if (!z.uuid().safeParse(id).success) return null;
-  const [note] = await db.select({ id: notes.id, slug: notes.slug, ownerId: notes.ownerId }).from(notes)
+  const [note] = await db.select({ id: notes.id, slug: notes.slug, ownerId: notes.ownerId, title: notes.title }).from(notes)
     .where(and(eq(notes.id, id), eq(notes.status, "approved")));
   return note ?? null;
 }
@@ -64,6 +65,7 @@ export async function saveReview(_: FormState, form: FormData): Promise<FormStat
     set: { rating: data.rating, body: data.body, createdAt: new Date() },
   });
   await refreshRating(note.id);
+  await logUser(user.id, "review.save", note.title);
   revalidatePath(`/notes/${note.slug}`);
   return { ok: "Your review is saved." };
 }
@@ -91,6 +93,7 @@ export async function addComment(_: FormState, form: FormData): Promise<FormStat
   if (!note) return { error: "This resource is not available." };
   if (!(await allow(`comment:${user.id}`, 20, 600))) return { error: TOO_MANY };
   await db.insert(comments).values({ ...data, userId: user.id });
+  await logUser(user.id, "comment.add", note.title);
   revalidatePath(`/notes/${note.slug}`);
   return { ok: "Comment posted." };
 }
@@ -123,5 +126,6 @@ export async function reportContent(_: FormState, form: FormData): Promise<FormS
   }
   if (!(await allow(`report:${user.id}`, 10, 3600))) return { error: TOO_MANY };
   await db.insert(reports).values({ ...data, reporterId: user.id });
+  await logUser(user.id, "report.send", note.title);
   return { ok: "Thank you. A moderator will review your report." };
 }

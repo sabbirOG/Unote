@@ -372,6 +372,23 @@ test("admin handles reports, categories, settings and users", async ({ browser }
   await expect(page.getByRole("button", { name: "Suspend" })).toBeVisible();
 });
 
+test("admin sees what members did, apart from the admin log", async ({ browser }) => {
+  const page = await session(browser, "admin@unote.test");
+  await page.goto("/admin/user-activity");
+  await expect(page.getByRole("heading", { name: "User activity" })).toBeVisible();
+  for (const label of ["Signed up", "Logged in", "Wrong password", "Reset password", "Uploaded", "Downloaded", "Commented", "Reviewed"]) {
+    await expect(page.getByRole("listitem").filter({ hasText: label }).first()).toBeVisible();
+  }
+  await page.getByLabel("Type of action").selectOption("password.reset");
+  await page.getByLabel("Search name, username or email").fill(student.email);
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: student.email })).toHaveCount(1);
+
+  const member = await session(browser, student.email, student.next);
+  await member.goto("/admin/user-activity");
+  await expect(member).not.toHaveURL(/user-activity/);
+});
+
 test("owner sees the rejection and can delete the resource", async ({ browser }) => {
   const page = await session(browser, student.email, student.next);
   await page.goto("/dashboard/uploads");

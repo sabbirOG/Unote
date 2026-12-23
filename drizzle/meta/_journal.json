@@ -43,6 +43,13 @@
       "when": 1798049955806,
       "tag": "0005_nifty_thaddeus_ross",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798062217033,
+      "tag": "0006_freezing_siren",
+      "breakpoints": true
     }
   ]
 }

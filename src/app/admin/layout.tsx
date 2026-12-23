@@ -22,6 +22,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     { href: "/admin/unote", label: "Unote" },
     { href: "/admin/settings", label: "Settings" },
     { href: "/admin/activity", label: "Activity log" },
+    { href: "/admin/user-activity", label: "User activity" },
   ];
   return (
     <div className="container-page grid grid-cols-[minmax(0,1fr)] content-start gap-6 py-8 lg:grid-cols-[12rem_minmax(0,1fr)]">

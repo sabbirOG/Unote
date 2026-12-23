@@ -8,7 +8,8 @@ const env = {
   DATA_DIR: ".data/e2e",
   DATABASE_URL: database,
   STORAGE_DRIVER: process.env.E2E_STORAGE ?? "local",
-  RESEND_API_KEY: "",
+  GMAIL_USER: "",
+  GMAIL_APP_PASSWORD: "",
   APP_URL: `http://localhost:${port}`,
   MAIL_OUTBOX_FILE: ".data/e2e/outbox.log",
 };

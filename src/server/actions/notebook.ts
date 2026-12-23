@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import type { FormState } from "@/lib/constants";
 import { isBlank, MAX_NOTEBOOK_BYTES, pagesSchema } from "@/lib/notebook";
+import { logUser } from "../activity";
 import { getUser } from "../auth";
 import { allow } from "../rate-limit";
 
@@ -31,6 +32,7 @@ export async function publishNotebook(id: string | null, title: string, json: st
     ? await db.insert(notebooks).values({ ...values, ownerId: user.id, universityId: user.universityId }).returning({ id: notebooks.id })
     : await db.update(notebooks).set(values).where(and(eq(notebooks.id, id), eq(notebooks.ownerId, user.id))).returning({ id: notebooks.id });
   if (!row) return { error: "You can only change your own notebooks." };
+  await logUser(user.id, "notebook.publish", name.data);
   revalidatePath("/", "layout");
   return { id: row.id };
 }
@@ -42,6 +44,7 @@ export async function deleteNotebook(_: FormState, form: FormData): Promise<Form
   const [book] = await db.select({ ownerId: notebooks.ownerId, title: notebooks.title }).from(notebooks).where(eq(notebooks.id, id.data));
   if (!book || (book.ownerId !== user.id && user.role !== "admin")) return { error: "You cannot delete this notebook." };
   await db.delete(notebooks).where(eq(notebooks.id, id.data));
+  await logUser(user.id, "notebook.delete", book.title);
   if (book.ownerId !== user.id) await db.insert(adminActivities).values({ adminId: user.id, action: "notebook.delete", target: book.title, detail: "" });
   revalidatePath("/notebook");
   redirect("/notebook");

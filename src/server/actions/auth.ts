@@ -11,6 +11,7 @@ import { hashPassword, newToken, sha256, verifyPassword } from "../crypto";
 import { sendMail } from "../mail";
 import { allow, clientIp, TOO_MANY } from "../rate-limit";
 import { getSettings } from "../settings";
+import { logUser } from "../activity";
 import { universityExists } from "../universities";
 import { BOT_CHECK_FAILED, passedBotCheck } from "../turnstile";
 import { go, isUniqueViolation, parse } from "./shared";
@@ -51,6 +52,7 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
     throw err;
   }
   await createSession(userId);
+  await logUser(userId, "account.register");
   go(safeNext(form.get("next")), "welcome");
   return null;
 }
@@ -67,15 +69,21 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   const [user] = await db.select().from(users).where(eq(users.email, data.email));
   // Verify against a dummy hash when the account is unknown so timing does not reveal it.
   const valid = await verifyPassword(data.password, user?.passwordHash ?? (await (dummyHash ??= hashPassword(newToken()))));
-  if (!user || !valid) return { error: "Incorrect email or password." };
+  if (!user || !valid) {
+    if (user) await logUser(user.id, "auth.failed");
+    return { error: "Incorrect email or password." };
+  }
   if (user.status === "suspended") return { error: "This account has been suspended." };
   await createSession(user.id);
+  await logUser(user.id, "auth.login");
   go(safeNext(form.get("next")), "signed-in");
   return null;
 }
 
 export async function logout() {
+  const me = await getUser();
   await destroySession();
+  if (me) await logUser(me.id, "auth.logout");
   redirect("/?notice=signed-out");
 }
 
@@ -94,6 +102,7 @@ export async function requestReset(_: FormState, form: FormData): Promise<FormSt
     await db.insert(passwordResets).values({ tokenHash: sha256(token), userId: user.id, expiresAt: new Date(Date.now() + 3600_000) });
     await sendMail(data.email, "Reset your NotesforNotes password",
       `Use this link within one hour to choose a new password:\n${appUrl()}/reset-password?token=${token}`);
+    await logUser(user.id, "password.reset_requested");
   }
   return { ok: "If that email has an account, a reset link is on its way." };
 }
@@ -108,12 +117,13 @@ export async function resetPassword(_: FormState, form: FormData): Promise<FormS
     const [row] = await tx.delete(passwordResets)
       .where(and(eq(passwordResets.tokenHash, sha256(data.token)), gt(passwordResets.expiresAt, new Date())))
       .returning();
-    if (!row) return false;
+    if (!row) return null;
     await tx.update(users).set({ passwordHash }).where(eq(users.id, row.userId));
     await tx.delete(sessions).where(eq(sessions.userId, row.userId));
-    return true;
+    return row.userId;
   });
   if (!done) return { error: "This reset link is invalid or has expired. Request a new one." };
+  await logUser(done, "password.reset");
   go("/login", "password-reset");
   return null;
 }
@@ -131,5 +141,6 @@ export async function changePassword(_: FormState, form: FormData): Promise<Form
   await db.update(users).set({ passwordHash: await hashPassword(data.password) }).where(eq(users.id, me.id));
   await db.delete(sessions).where(eq(sessions.userId, me.id));
   await createSession(me.id);
+  await logUser(me.id, "password.changed");
   return { ok: "Password updated. Other devices were signed out." };
 }

@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db, schema } from "@/db";
 import { FILE_TYPES } from "@/lib/constants";
+import { logUser } from "@/server/activity";
 import { getUser } from "@/server/auth";
 import { canView } from "@/server/queries";
 import { allow, clientIp } from "@/server/rate-limit";
@@ -33,6 +34,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (download && note.status === "approved") {
     await db.insert(downloads).values({ noteId: note.id, userId: user?.id ?? null });
     await db.update(notes).set({ downloadCount: sql`${notes.downloadCount} + 1` }).where(eq(notes.id, note.id));
+    if (user) await logUser(user.id, "resource.download", note.title);
   }
 
   const ascii = note.fileName.replace(/[^\x20-\x7e]/g, "_");

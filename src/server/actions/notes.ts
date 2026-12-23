@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { FILE_TYPES, type FormState } from "@/lib/constants";
 import { slugify } from "@/lib/utils";
+import { logUser } from "../activity";
 import { getUser } from "../auth";
 import { randomId } from "../crypto";
 import { inspectFile } from "../files";
@@ -94,6 +95,7 @@ export async function createNote(_: FormState, form: FormData): Promise<FormStat
     status: approved ? "approved" : "pending",
   });
   if (!user.universityId && data.universityId && user.role !== "admin") await joinUniversity(user.id, data.universityId);
+  await logUser(user.id, "resource.upload", data.title);
   if (approved) announce({ slug, courseCode: data.courseCode });
   revalidatePath("/", "layout");
   go(`/notes/${slug}`, approved ? "published" : "submitted");
@@ -119,6 +121,7 @@ export async function updateNote(_: FormState, form: FormData): Promise<FormStat
   }
   const { id, ...rest } = values;
   await db.update(notes).set({ ...rest, status, rejectionReason: "", updatedAt: new Date() }).where(eq(notes.id, id));
+  await logUser(user.id, "resource.edit", rest.title);
   revalidatePath("/", "layout");
   go(`/notes/${note.slug}`, status === "pending" ? "resubmitted" : "saved");
   return null;
@@ -132,6 +135,7 @@ export async function deleteNote(_: FormState, form: FormData): Promise<FormStat
   if (!note || (note.ownerId !== user.id && user.role !== "admin")) return { error: "You cannot delete this resource." };
   await db.delete(notes).where(eq(notes.id, note.id));
   await storage().remove(note.fileKey).catch((err) => console.error("Could not remove file", err));
+  await logUser(user.id, "resource.delete", note.title);
   revalidatePath("/", "layout");
   go("/dashboard/uploads", "deleted");
   return null;

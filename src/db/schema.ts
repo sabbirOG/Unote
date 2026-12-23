@@ -225,3 +225,11 @@ export const notebooks = pgTable("notebooks", {
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("notebooks_owner_idx").on(t.ownerId), index("notebooks_updated_idx").on(t.updatedAt), index("notebooks_university_idx").on(t.universityId)]);
+
+export const userActivities = pgTable("user_activities", {
+  id: serial("id").primaryKey(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+  action: text("action").notNull(),
+  detail: text("detail").notNull().default(""),
+  createdAt: createdAt(),
+}, (t) => [index("user_activities_created_idx").on(t.createdAt), index("user_activities_user_idx").on(t.userId)]);

@@ -32,3 +32,27 @@ export const REPORT_REASONS = {
 export const RESERVED_USERNAMES = ["admin", "unote", "notesfornotes", "support", "api", "root", "moderator"];
 
 export type FormState = { ok?: string; error?: string; fields?: Record<string, string> } | null;
+
+/** Member actions shown in the admin panel's user activity log. */
+export const USER_ACTIONS = {
+  "account.register": "Signed up",
+  "auth.login": "Logged in",
+  "auth.failed": "Wrong password",
+  "auth.logout": "Logged out",
+  "password.reset_requested": "Asked for a password reset",
+  "password.reset": "Reset password",
+  "password.changed": "Changed password",
+  "profile.update": "Updated profile",
+  "resource.upload": "Uploaded",
+  "resource.edit": "Edited a resource",
+  "resource.delete": "Deleted a resource",
+  "resource.download": "Downloaded",
+  "review.save": "Reviewed",
+  "comment.add": "Commented",
+  "report.send": "Reported",
+  "notebook.publish": "Published a notebook",
+  "notebook.delete": "Deleted a notebook",
+} as const;
+export type UserAction = keyof typeof USER_ACTIONS;
+/** Older entries are removed, which keeps the free database small. */
+export const USER_LOG_DAYS = 90;

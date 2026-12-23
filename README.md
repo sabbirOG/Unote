@@ -55,7 +55,7 @@ Set these (see `.env.example`):
 | `DATABASE_URL` | PostgreSQL (Neon, Supabase, RDS or your own) |
 | `STORAGE_DRIVER=s3` and `S3_*` | Required on serverless hosts, where local disk does not persist |
 | `GOOGLE_SITE_VERIFICATION`, `BING_SITE_VERIFICATION`, `INDEXNOW_KEY` | Optional. Search engine set-up, see `docs/seo-plan.md` |
-| `RESEND_API_KEY`, `EMAIL_FROM` | Password reset email. Without them no email is sent in production |
+| `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Password reset email, sent from that Gmail account. Without them no email is sent in production |
 
 Then:
 
