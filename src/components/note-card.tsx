@@ -31,6 +31,16 @@ export function NoteCard({ note, showStatus }: { note: NoteCardData; showStatus?
           <Link href={`/notes/${note.slug}`} className="after:absolute after:inset-0 group-hover:text-brand">{note.title}</Link>
         </h3>
         <p className="mt-1 truncate text-xs text-muted">{note.subject ?? "General"} · {note.author}</p>
+        {note.people.length > 0 && (
+          <p className="mt-1 truncate text-xs text-muted">
+            With {note.people.slice(0, 3).map((p, i) => (
+              <span key={p.username ?? p.name}>{i > 0 && ", "}{p.username
+                // Above the link that covers the whole card.
+                ? <Link href={`/u/${p.username}`} className="relative z-10 font-semibold text-ink hover:text-brand hover:underline">{p.name}</Link>
+                : p.name}</span>
+            ))}{note.people.length > 3 && ` +${note.people.length - 3}`}
+          </p>
+        )}
         <div className="mt-auto flex items-center gap-4 pt-3 text-xs text-muted">
           <span className="inline-flex items-center gap-1" title="Rating">
             <Star className={cn("size-3.5", rating !== null && "fill-marker text-marker")} aria-hidden />

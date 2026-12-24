@@ -6,6 +6,12 @@ import { PAGE_SIZE, type Sort } from "@/lib/constants";
 
 const { universityDepartments, notebooks, notes, profiles, subjects, departments, universities, categories, courses, users } = schema;
 
+type CardPerson = { name: string; username: string | null };
+/** The people credited, members under their current name and username. */
+const credited = sql<CardPerson[]>`(select coalesce(jsonb_agg(jsonb_build_object('name', coalesce(m.display_name, p.item->>'name'), 'username', m.username) order by p.place), '[]'::jsonb)
+  from jsonb_array_elements(${notes.people}) with ordinality as p(item, place) left join ${profiles} m on m.user_id = (p.item->>'userId')::uuid)`
+  .mapWith((value: unknown) => (typeof value === "string" ? JSON.parse(value) : value) as CardPerson[]);
+
 export const cardColumns = {
   id: notes.id,
   slug: notes.slug,
@@ -29,6 +35,7 @@ export const cardColumns = {
   category: categories.name,
   author: profiles.displayName,
   username: profiles.username,
+  people: credited.as("credited"),
 };
 
 export function selectCards() {

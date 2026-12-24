@@ -592,6 +592,13 @@ test("a long PDF opens in parts and fills the screen", async ({ browser }) => {
   await reader.reload();
   await expect(reader.locator(`img[src$="/preview"]`)).toHaveCount(0);
   await expect.poll(() => reader.locator(`[data-page="1"] canvas`).evaluate((c: HTMLCanvasElement) => c.width)).toBeGreaterThan(300);
+  // The library card names them too, with a link that is not swallowed by the card's own.
+  await reader.goto("/notes?q=long+scanned+handout");
+  const card = reader.locator("article").filter({ hasText: "A very long scanned handout" });
+  await expect(card.getByText("With Omar Sample, Dr. Rahman")).toBeVisible();
+  await reader.screenshot({ path: "test-results/shots/card_people.png" });
+  await card.getByRole("link", { name: "Omar Sample" }).click();
+  await expect(reader).toHaveURL(/\/u\/omar_sample$/);
   await reader.goto("/dashboard/notifications");
   await expect(reader.getByRole("link", { name: /added you as a reference on “A very long scanned handout”/ })).toHaveCount(1);
   // Only the uploader or an admin can set it.
