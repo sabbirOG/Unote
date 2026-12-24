@@ -55,7 +55,7 @@ export function PeopleField({ initial = [], className }: { initial?: PersonInput
 
   return (
     <div className={className}>
-      <label htmlFor={id} className="label">References <span className="ml-1 font-normal text-muted">(optional)</span></label>
+      <label htmlFor={id} className="label">References (people) <span className="ml-1 font-normal text-muted">(optional)</span></label>
       <input type="hidden" name="people" value={JSON.stringify(people)} />
       {people.length > 0 && (
         <ul className="mb-2 flex flex-wrap gap-2" aria-label="Added references">
@@ -69,7 +69,7 @@ export function PeopleField({ initial = [], className }: { initial?: PersonInput
       )}
       <div className="relative">
         <input id={id} className="field" value={text} maxLength={80} autoComplete="off" disabled={people.length >= MAX_PEOPLE}
-          placeholder={people.length >= MAX_PEOPLE ? `Up to ${MAX_PEOPLE} people` : "Type a name or @username"}
+          placeholder={people.length >= MAX_PEOPLE ? `Up to ${MAX_PEOPLE} people` : "Add a teacher, friend or @username"}
           role="combobox" aria-expanded={choices.length > 0} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={choices[active] ? `${id}-${active}` : undefined} aria-describedby={`${id}-d`}
           onChange={(e) => setText(e.target.value)} onKeyDown={key} onBlur={() => add({ name })} />
         {choices.length > 0 && (

@@ -1,11 +1,15 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { FollowButton } from "@/components/follow-button";
 import { NoteGrid } from "@/components/note-card";
 import { Avatar, EmptyState } from "@/components/ui";
 import { db, schema } from "@/db";
 import { pageMeta } from "@/lib/seo";
 import { formatCount, formatDate } from "@/lib/utils";
+import { getUser } from "@/server/auth";
+import { followCounts, followingIds } from "@/server/follows";
 import { selectCards } from "@/server/queries";
 
 const { profiles, users, universities, departments, notes } = schema;
@@ -35,7 +39,10 @@ export default async function ProfilePage({ params }: Props) {
   if (!person) notFound();
 
   const mine = and(eq(notes.ownerId, person.id), eq(notes.status, "approved"));
-  const [list, [totals]] = await Promise.all([
+  const me = await getUser();
+  const [followed, counts, list, [totals]] = await Promise.all([
+    followingIds(me?.id),
+    followCounts(person.id),
     selectCards().where(mine).orderBy(desc(notes.createdAt)).limit(60),
     db.select({
       resources: sql<number>`count(*)::int`,
@@ -54,7 +61,11 @@ export default async function ProfilePage({ params }: Props) {
           {(person.university || person.department) && <p className="mt-1 text-sm">{[person.department, person.university].filter(Boolean).join(", ")}</p>}
           {person.bio && <p className="mt-2 max-w-xl text-muted">{person.bio}</p>}
         </div>
-        <dl className="flex gap-8 text-center">
+        {me?.id !== person.id && <FollowButton username={person.username} name={person.name} following={followed.has(person.id)} signedIn={Boolean(me)} />}
+        <dl className="flex flex-wrap gap-x-8 gap-y-3 text-center">
+          {([["Followers", counts.followers, "followers"], ["Following", counts.following, "following"]] as const).map(([l, v, to]) => (
+            <div key={l} className="flex flex-col-reverse"><dt className="text-xs text-muted">{l}</dt><dd className="font-display text-2xl font-semibold"><Link href={`/u/${person.username}/${to}`} aria-label={`${l}: ${v}`} className="hover:text-brand hover:underline">{formatCount(v)}</Link></dd></div>
+          ))}
           {([["Resources", totals.resources], ["Downloads", totals.downloads], ["Upvotes", totals.likes]] as const).map(([l, v]) => (
             <div key={l} className="flex flex-col-reverse"><dt className="text-xs text-muted">{l}</dt><dd className="font-display text-2xl font-semibold">{formatCount(v)}</dd></div>
           ))}

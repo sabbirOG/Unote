@@ -1,11 +1,13 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { db, schema } from "@/db";
-import { sha256, verifyPassword } from "./crypto";
+import { isPrivate } from "@/lib/unote";
+import { getUser } from "./auth";
+import { hashPassword, sha256, verifyPassword } from "./crypto";
 import { allow, clientIp } from "./rate-limit";
-import { ownerHash } from "./unote-owner";
+import { claimOwner, ownerHash } from "./unote-owner";
 
-const { pads, rateLimits } = schema;
+const { pads, profiles, rateLimits, users } = schema;
 const cookieName = (slug: string) => `unote_pin_${slug}`;
 
 /**
@@ -14,21 +16,57 @@ const cookieName = (slug: string) => `unote_pin_${slug}`;
  */
 const keyFor = (slug: string, pinHash: string) => sha256(`unote-pin.${slug}.${pinHash}`);
 
-/** Whether this browser may see a page. `key` is null for pages that have no PIN. */
-export async function accessTo(slug: string): Promise<{ open: boolean; owner: boolean; key: string | null }> {
-  const [[row], me] = await Promise.all([
-    db.select({ pin: pads.pin, owner: pads.owner }).from(pads).where(eq(pads.slug, slug)),
-    ownerHash(),
-  ]);
-  const owner = Boolean(me && row?.owner === me);
-  if (!row?.pin) return { open: true, owner, key: null };
-  const key = keyFor(slug, row.pin);
-  const open = owner || (await cookies()).get(cookieName(slug))?.value === key;
-  return { open, owner, key: open ? key : null };
+/** The member whose username this is. The name is kept for them, whether or not they have a page. */
+export async function memberNamed(slug: string) {
+  if (isPrivate(slug)) return null;
+  const [member] = await db.select({ id: users.id }).from(profiles).innerJoin(users, eq(users.id, profiles.userId)).where(eq(profiles.username, slug));
+  return member?.id ?? null;
 }
 
-async function remember(slug: string, key: string) {
-  (await cookies()).set(cookieName(slug), key, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 30 * 24 * 60 * 60 });
+/** Whether this browser may see a page. `key` is null for pages that have no PIN. */
+export async function accessTo(slug: string): Promise<{ exists: boolean; open: boolean; owner: boolean; key: string | null }> {
+  const [[row], browser] = await Promise.all([
+    db.select({ pin: pads.pin, owner: pads.owner, userId: pads.userId }).from(pads).where(eq(pads.slug, slug)),
+    ownerHash(),
+  ]);
+  if (!row) return { exists: false, open: true, owner: false, key: null };
+  // A page made while signed in belongs to the account; otherwise to the browser that made it.
+  const owner = row.userId ? (await getUser())?.id === row.userId : Boolean(browser && row.owner === browser);
+  if (!row.pin) return { exists: true, open: true, owner, key: null };
+  const key = keyFor(slug, row.pin);
+  const open = owner || (await cookies()).get(cookieName(slug))?.value === key;
+  return { exists: true, open, owner, key: open ? key : null };
+}
+
+/** Who a new page belongs to. */
+export async function newOwner() {
+  const user = await getUser();
+  return user ? { userId: user.id, owner: null } : { userId: null, owner: await claimOwner() };
+}
+
+/** Makes a page with a PIN. Null on success, otherwise what went wrong. */
+export async function makePinned(slug: string, pin: string): Promise<string | null> {
+  const [member, me] = await Promise.all([memberNamed(slug), getUser()]);
+  if (member && member !== me?.id) return `“${slug}” is a member's username, so only they can use it. Choose another name.`;
+  const hash = await hashPassword(pin);
+  const [made] = await db.insert(pads).values({ slug, content: "", revision: 1, pin: hash, ...(await newOwner()) }).onConflictDoNothing().returning({ slug: pads.slug });
+  if (made) return null;
+  // Someone may have used the member's name as a public page before; its text comes along.
+  const [claimed] = member
+    ? await db.update(pads).set({ pin: hash, userId: member, owner: null, revision: sql`${pads.revision} + 1` })
+      .where(and(eq(pads.slug, slug), isNull(pads.pin), eq(pads.revoked, false))).returning({ slug: pads.slug })
+    : [];
+  return claimed ? null : `The name “${slug}” is already used. Choose another.`;
+}
+
+export async function remember(slug: string, pinHash: string) {
+  (await cookies()).set(cookieName(slug), keyFor(slug, pinHash), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 30 * 24 * 60 * 60 });
+}
+
+const tries = async (slug: string) => [`unote-pin:${slug}:${await clientIp()}`, `unote-pin:${slug}`];
+/** A PIN reset by email also ends the block left by wrong tries. */
+export async function forgetTries(slug: string) {
+  for (const key of await tries(slug)) await db.delete(rateLimits).where(eq(rateLimits.key, key));
 }
 
 /** Opens a page with its PIN. Null on success, otherwise what went wrong. */
@@ -37,11 +75,11 @@ export async function tryPin(slug: string, pin: string): Promise<string | null> 
   if (!row?.pin) return null;
   // Counted before checking, so many tries sent at once cannot slip through; a right one is taken off again.
   // The second limit covers the page as a whole: a million PINs would take years, from any number of places.
-  const tries = [`unote-pin:${slug}:${await clientIp()}`, `unote-pin:${slug}`];
-  if (!(await allow(tries[0], 8, 900)) || !(await allow(tries[1], 40, 3600))) return "Too many wrong tries. Wait a while and try again.";
+  const [here, anywhere] = await tries(slug);
+  if (!(await allow(here, 8, 900)) || !(await allow(anywhere, 40, 3600))) return "Too many wrong tries. Wait a while and try again.";
   if (!(await verifyPassword(pin, row.pin))) return "That PIN is not right.";
-  for (const key of tries) await db.update(rateLimits).set({ count: sql`greatest(${rateLimits.count} - 1, 0)` }).where(eq(rateLimits.key, key));
-  await remember(slug, keyFor(slug, row.pin));
+  for (const key of [here, anywhere]) await db.update(rateLimits).set({ count: sql`greatest(${rateLimits.count} - 1, 0)` }).where(eq(rateLimits.key, key));
+  await remember(slug, row.pin);
   return null;
 }
 
@@ -49,6 +87,6 @@ export async function tryPin(slug: string, pin: string): Promise<string | null> 
 export async function tryKey(slug: string, key: string) {
   const [row] = await db.select({ pin: pads.pin }).from(pads).where(eq(pads.slug, slug));
   if (row?.pin && sha256(key) !== sha256(keyFor(slug, row.pin))) return false;
-  if (row?.pin) await remember(slug, key);
+  if (row?.pin) await remember(slug, row.pin);
   return true;
 }

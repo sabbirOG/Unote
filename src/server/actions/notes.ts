@@ -11,6 +11,7 @@ import { logUser } from "../activity";
 import { getUser } from "../auth";
 import { randomId } from "../crypto";
 import { inspectFile } from "../files";
+import { tellFollowers } from "../follows";
 import { resolvePeople, tellPeople } from "../people";
 import { allow, TOO_MANY } from "../rate-limit";
 import { announce } from "../seo";
@@ -131,6 +132,7 @@ export async function createNote(_: FormState, form: FormData): Promise<FormStat
   if (approved) {
     announce({ slug, courseCode: data.courseCode });
     await tellPeople({ slug, title: data.title, ownerId: user.id }, people);
+    await tellFollowers({ slug, title: data.title, ownerId: user.id });
   }
   revalidatePath("/", "layout");
   go(`/notes/${slug}`, approved ? "published" : "submitted");

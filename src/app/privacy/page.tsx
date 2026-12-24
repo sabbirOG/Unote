@@ -11,7 +11,7 @@ export default function Privacy() {
       <p>A private backup of the database is made every night and deleted after 30 days.</p>
       <h2>Bot protection</h2><p>When signing up, logging in or resetting a password, Cloudflare Turnstile may check that you are a person. Cloudflare receives technical details of your browser and network for this.</p>
       <h2>Cookies</h2><p>One essential cookie keeps you signed in. There is no advertising or analytics tracking.</p>
-      <h2>Public information</h2><p>Your name, username, profile and published resources are visible to everyone. Your email is not. Published notebooks are visible to everyone. Unote pages are visible and editable to anyone who has or guesses the address, or, on pages with a PIN, to anyone who knows it. Administrators can see Unote pages to act on abuse.</p>
+      <h2>Public information</h2><p>Your name, username, profile, published resources, and whom you follow and are followed by are visible to everyone. Your email is not. Published notebooks are visible to everyone. Unote pages are visible and editable to anyone who has or guesses the address, or, on pages with a PIN, to anyone who knows it. Administrators can see Unote pages to act on abuse.</p>
     </ProsePage>
   );
 }

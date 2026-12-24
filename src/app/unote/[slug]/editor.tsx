@@ -13,7 +13,8 @@ import { isPrivate, KEY_LENGTH, KEY_LETTERS, pageName, PIN_FIELD, privateSlug, t
 import { toast } from "@/components/toaster";
 import { forgetPage, rememberPage } from "../recent";
 import { Dialog } from "@/components/dialog";
-import { changePin, revokeShare, shortenShare } from "@/server/actions/unote";
+import { cn } from "@/lib/utils";
+import { changePin, claimMyPage, revokeShare, shortenShare } from "@/server/actions/unote";
 
 type Status = "saved" | "saving" | "conflict" | "error" | "paused";
 
@@ -28,7 +29,7 @@ const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const count = (n: number) => `${n.toLocaleString("en")} / ${UNOTE_MAX_CHARS.toLocaleString("en")} characters · anyone who can open this page can edit it`;
 const TEXT = "field h-[60vh] min-h-60 p-5 leading-7 [scrollbar-gutter:stable] whitespace-pre-wrap break-words";
 
-export function ShareEditor({ slug, initial, owner, pinKey }: { slug: string; initial: Share; owner: boolean; pinKey: string | null }) {
+export function ShareEditor({ slug, initial, owner, pinKey, claimable }: { slug: string; initial: Share; owner: boolean; pinKey: string | null; claimable: boolean }) {
   const router = useRouter();
   const hidden = isPrivate(slug);
   const pinned = pinKey !== null;
@@ -393,7 +394,15 @@ export function ShareEditor({ slug, initial, owner, pinKey }: { slug: string; in
           </>
           : <>
             <span className="flex min-w-0 flex-1 items-center gap-2"><Globe className="size-4 shrink-0" aria-hidden />Public page. Anyone who guesses the name “{slug}” can read and change it.</span>
-            <button type="button" className="btn btn-dark btn-sm" onClick={() => void copyToPrivate()}><Lock className="size-4" />Make a private copy</button>
+            {claimable && (
+              <Dialog title="Make this page yours?" description="This is your username. Set a PIN and only people who know it can open the page. The text stays." triggerClassName="btn btn-dark btn-sm" trigger={<><KeyRound className="size-4" />Set my PIN</>}>
+                <ActionForm action={claimMyPage} className="space-y-4">
+                  <Field label="6-digit PIN" name="pin" {...PIN_FIELD} />
+                  <Submit>Make it mine</Submit>
+                </ActionForm>
+              </Dialog>
+            )}
+            <button type="button" className={cn("btn btn-sm", claimable ? "btn-secondary" : "btn-dark")} onClick={() => void copyToPrivate()}><Lock className="size-4" />Make a private copy</button>
           </>}
       </div>
       {status === "conflict" && (

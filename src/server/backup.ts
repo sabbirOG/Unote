@@ -5,7 +5,7 @@ import { storage } from "./storage";
 
 /** Every table worth keeping, parents before children. Sessions, reset links and rate limits are left out. */
 export const BACKUP_TABLES = [
-  "users", "universities", "departments", "university_departments", "subjects", "courses", "categories", "profiles",
+  "users", "universities", "departments", "university_departments", "subjects", "courses", "categories", "profiles", "follows",
   "notes", "likes", "bookmarks", "downloads", "reviews", "comments", "comment_votes", "reports", "admin_activities", "user_activities",
   "settings", "pads", "notebooks", "notifications",
 ];

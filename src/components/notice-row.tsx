@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowBigUp, AtSign, Bell, Check, Megaphone, MessageCircle, Reply, Trash2, X } from "lucide-react";
+import { ArrowBigUp, AtSign, Bell, Check, FileText, Megaphone, MessageCircle, Reply, Trash2, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState, type PointerEvent } from "react";
 import { GONE_EVENT, type Gone, type Notice } from "@/lib/notifications";
@@ -11,6 +11,8 @@ import { toast } from "./toaster";
 const KINDS = {
   comment: [MessageCircle, "bg-brand text-white"],
   reply: [Reply, "bg-brand text-white"],
+  follow: [UserPlus, "bg-brand text-white"],
+  upload: [FileText, "bg-brand text-white"],
   mention: [AtSign, "bg-brand text-white"],
   upvote: [ArrowBigUp, "bg-marker text-ink"],
   approved: [Check, "bg-success text-white"],

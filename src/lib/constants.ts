@@ -50,6 +50,8 @@ export const USER_ACTIONS = {
   "review.save": "Reviewed",
   "comment.add": "Commented",
   "report.send": "Reported",
+  "unote.pin_reset_requested": "Asked for a Unote PIN reset",
+  "unote.pin_reset": "Reset a Unote PIN",
   "notebook.publish": "Published a notebook",
   "notebook.delete": "Deleted a notebook",
 } as const;

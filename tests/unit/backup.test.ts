@@ -25,7 +25,7 @@ afterAll(async () => {
 
 it("covers every table", () => {
   const all = Object.values(schema).filter((t) => is(t, PgTable)).map((t) => getTableName(t as PgTable));
-  expect([...BACKUP_TABLES, "sessions", "password_resets", "rate_limits"].sort()).toEqual(all.sort());
+  expect([...BACKUP_TABLES, "sessions", "password_resets", "pin_resets", "rate_limits"].sort()).toEqual(all.sort());
 });
 
 it("restores what was backed up", async () => {

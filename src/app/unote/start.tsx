@@ -15,10 +15,10 @@ const CHOICES = [
   { value: "public", icon: Globe, title: "Public name", text: "A short link with no PIN. Anyone who guesses the name can read and change it." },
 ] as const;
 
-export function StartForm() {
+export function StartForm({ raised }: { raised: boolean }) {
   const [access, setAccess] = useState<"pin" | "private" | "public">("pin");
   return (
-    <ActionForm action={openShare} className="card relative mx-auto -mt-6 max-w-2xl p-5 shadow-lg">
+    <ActionForm action={openShare} className={cn("card relative mx-auto max-w-2xl p-5 shadow-lg", raised && "-mt-6")}>
       <label htmlFor="name" className="label">Page name</label>
       <div className="flex flex-wrap gap-2">
         <div className="flex min-w-0 flex-1 items-center rounded-full border border-line bg-surface pl-4 focus-within:border-brand">

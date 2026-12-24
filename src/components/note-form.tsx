@@ -87,7 +87,7 @@ function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: strin
   async function usePhotos() {
     setBusy(true);
     try {
-      const pdf = await photosToPdf(photos);
+      const pdf = await photosToPdf(photos, maxMb * 1024 * 1024);
       setPhotos([]);
       await start(pdf, false);
     } catch (e) {
@@ -224,6 +224,7 @@ export function NoteForm({ taxonomy, maxMb, note, university }: { taxonomy: Taxo
       <div className="card grid gap-4 p-5 sm:grid-cols-2">
         <Field className="sm:col-span-2" label="Title" name="title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={140} required placeholder="Binary trees and heaps — lecture summary" />
         <Field className="sm:col-span-2" as="textarea" label="Description" name="description" rows={4} style={{ resize: "none" }} maxLength={3000} required defaultValue={note?.description} hint="What does it cover, and who is it useful for?" />
+        <PeopleField className="sm:col-span-2" initial={note?.people} />
         <SubjectField subjects={taxonomy.subjects} defaultValue={note?.subjectId} />
         <Field as="select" label="Category" name="categoryId" required defaultValue={note?.categoryId ?? ""}>{options(taxonomy.categories, "Choose a category")}</Field>
         {university
@@ -237,7 +238,6 @@ export function NoteForm({ taxonomy, maxMb, note, university }: { taxonomy: Taxo
           {SEMESTERS.map((s) => <option key={s} value={s}>Semester {s}</option>)}
         </Field>
         <Field className="sm:col-span-2" label="Keywords" name="keywords" optional maxLength={200} defaultValue={note?.keywords} hint="Separate with commas" placeholder="trees, heaps, recursion" />
-        <PeopleField className="sm:col-span-2" initial={note?.people} />
       </div>
 
       {!note && (

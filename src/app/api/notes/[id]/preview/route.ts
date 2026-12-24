@@ -8,7 +8,7 @@ import { getSettings } from "@/server/settings";
 import { previewKey, storage } from "@/server/storage";
 
 // A small picture of a PDF's first page, shown while the file itself loads.
-const MAX = 300 * 1024;
+const MAX = 900 * 1024;
 
 async function find(id: string) {
   if (!/^[0-9a-f-]{36}$/.test(id)) return null;

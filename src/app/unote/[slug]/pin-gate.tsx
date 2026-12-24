@@ -31,6 +31,7 @@ export function PinGate({ slug }: { slug: string }) {
             <input type="hidden" name="slug" value={slug} />
             <Field label="6-digit PIN" name="pin" {...PIN_FIELD} autoFocus hint="Ask the person who made this page." />
             <Submit className="btn btn-primary w-full">Open page</Submit>
+            <p className="text-center text-sm"><Link href={`/forgot-pin?page=${slug}`} className="link">Forgot PIN?</Link></p>
           </ActionForm>
         )}
       </div>

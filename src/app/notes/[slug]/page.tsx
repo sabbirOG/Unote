@@ -11,6 +11,8 @@ import { LiveThread } from "@/components/live-thread";
 import { CommentBody } from "@/components/comment-body";
 import { Votes } from "@/components/votes";
 import { QrButton } from "@/components/qr-button";
+import { FollowButton } from "@/components/follow-button";
+import { followingIds } from "@/server/follows";
 import { withUsernames } from "@/server/people";
 import { PdfViewer } from "@/components/pdf-viewer";
 import { RatingInput } from "@/components/rating-input";
@@ -90,7 +92,7 @@ export default async function NotePage({ params }: Props) {
     ["Uploaded", formatDate(note.createdAt)],
   ];
 
-  const people = await withUsernames(note.people);
+  const [people, followed] = await Promise.all([withUsernames(note.people), followingIds(user?.id)]);
   const tallies = new Map((await db.select({
     id: commentVotes.commentId,
     up: sql<number>`(count(*) filter (where ${commentVotes.value} = 1))::int`,
@@ -137,6 +139,7 @@ export default async function NotePage({ params }: Props) {
           <Link href={`/u/${author.username}`} className="flex items-center gap-2 font-medium text-ink hover:text-brand">
             <Avatar name={author.displayName} className="size-7" />{author.displayName}
           </Link>
+          {!isOwner && <FollowButton username={author.username} name={author.displayName} following={followed.has(note.ownerId)} signedIn={Boolean(user)} small />}
           <span className="flex items-center gap-1.5"><Stars value={rating} />{note.ratingCount ? `${rating.toFixed(1)} (${note.ratingCount})` : "No ratings yet"}</span>
           <span className="flex items-center gap-1"><Download className="size-4" />{plural(note.downloadCount, "download")}</span>
           <span className="flex items-center gap-1"><Eye className="size-4" />{plural(note.viewCount, "view")}</span>

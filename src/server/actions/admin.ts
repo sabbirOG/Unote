@@ -9,6 +9,7 @@ import { HARD_MAX_UPLOAD_MB, type FormState } from "@/lib/constants";
 import { slugify } from "@/lib/utils";
 import { getUser } from "../auth";
 import { notify, notifyEveryone } from "../notify";
+import { tellFollowers } from "../follows";
 import { tellPeople } from "../people";
 import { publish } from "../realtime";
 import { allow, TOO_MANY } from "../rate-limit";
@@ -48,6 +49,7 @@ export async function moderateNote(_: FormState, form: FormData): Promise<FormSt
     await db.update(notes).set({ status: "approved", rejectionReason: "" }).where(eq(notes.id, note.id));
     announce(note);
     await tellPeople(note, note.people);
+    await tellFollowers(note);
   } else if (data.op === "reject") {
     if (data.reason.length < 3) return { error: "Give the uploader a short reason." };
     await db.update(notes).set({ status: "rejected", rejectionReason: data.reason, featured: false }).where(eq(notes.id, note.id));

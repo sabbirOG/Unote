@@ -621,7 +621,7 @@ test("a long PDF opens in parts and fills the screen", async ({ browser }) => {
   await expect.poll(async () => (await sheet())[1]).toBeLessThan(await page.evaluate(() => window.innerHeight));
   await page.getByRole("button", { name: "Rotate" }).click();
   await expect.poll(async () => { const [w, h] = await sheet(); return w > h; }).toBe(true);
-  await expect(page.locator(`[data-page="1"] canvas`)).toHaveJSProperty("width", await page.locator(`[data-page="1"]`).evaluate((s) => Math.floor(s.clientWidth * devicePixelRatio)));
+  await expect.poll(() => page.locator(`[data-page="1"]`).evaluate((s) => s.querySelector("canvas")!.width / s.clientWidth)).toBeGreaterThan(1.4);
   await page.getByRole("button", { name: "Exit full screen" }).click();
   await expect(page.getByRole("button", { name: "Full screen" })).toBeVisible();
 
@@ -632,15 +632,27 @@ test("a long PDF opens in parts and fills the screen", async ({ browser }) => {
   expect((await page.request.get(address)).status()).toBe(404);
 });
 
-test("a PDF over the size limit is shrunk to fit", async ({ browser }) => {
+test("a PDF over the size limit is shrunk to fit, no more than needed", async ({ browser }) => {
   const page = await session(browser, "admin@unote.test");
-  const doc = await PDFDocument.create();
-  doc.addPage([400, 560]).drawText("Heavy but simple", { x: 40, y: 500 });
-  // Padding takes it past the 25 MB limit; redrawing the page leaves it behind.
-  await doc.attach(randomBytes(26 * 1024 * 1024), "padding.bin");
   await page.goto("/upload");
+  // Grainy pictures, like badly lit photos of paper: the hardest kind to shrink.
+  const grain = Buffer.from(await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [2400, 3200];
+    const context = canvas.getContext("2d")!;
+    const image = context.createImageData(2400, 3200);
+    for (let i = 0; i < image.data.length; i += 4) image.data.set([170 + Math.random() * 60, 170 + Math.random() * 60, 160 + Math.random() * 60, 255], i);
+    context.putImageData(image, 0, 0);
+    return canvas.toDataURL("image/jpeg", 0.97).split(",")[1];
+  }), "base64");
+  const doc = await PDFDocument.create();
+  while (doc.getPageCount() * grain.length < 27 * 1024 * 1024) doc.addPage([540, 720]).drawImage(await doc.embedJpg(grain), { x: 0, y: 0, width: 540, height: 720 });
   await page.locator('input[type="file"][accept*=".pdf"]').setInputFiles({ name: "heavy.pdf", mimeType: "application/pdf", buffer: Buffer.from(await doc.save()) });
-  await expect(page.getByText(/Uploaded · shrunk from 2\d(\.\d)? MB/)).toBeVisible({ timeout: 40_000 });
+  const status = page.getByText(/Uploaded · shrunk from \d+(\.\d)? MB/);
+  await expect(status).toBeVisible({ timeout: 50_000 });
+  const size = Number(/^([\d.]+) MB/.exec((await status.textContent())!.trim())![1]);
+  expect(size).toBeLessThanOrEqual(25);
+  expect(size).toBeGreaterThan(13);
 });
 
 test("a missing subject can be added while uploading", async ({ browser }) => {
@@ -725,6 +737,48 @@ test("an announcement reaches members at once, and notifications can be deleted"
   // Members cannot reach the page that sends them.
   await member.goto("/admin/announce");
   await expect(member.getByRole("button", { name: "Send to everyone" })).toHaveCount(0);
+});
+
+test("members follow each other and hear about new uploads", async ({ browser }) => {
+  const omar = await session(browser, "omar@unote.test");
+  const admin = await session(browser, "admin@unote.test");
+  await omar.goto("/u/site_admin");
+  await omar.getByRole("button", { name: "Follow Sample Admin" }).click();
+  await expect(omar.getByRole("button", { name: "Following Sample Admin" })).toBeVisible();
+  await expect(omar.getByRole("link", { name: "Followers: 1" })).toBeVisible();
+  await omar.screenshot({ path: "test-results/shots/follow.png" });
+  await omar.goto("/u/omar_sample");
+  await expect(omar.getByRole("button", { name: /^Follow/ })).toHaveCount(0);
+  await omar.getByRole("link", { name: "Following: 1" }).click();
+  await expect(omar.getByRole("main").getByRole("link", { name: /Sample Admin/ })).toBeVisible();
+
+  await admin.goto("/dashboard/notifications");
+  await expect(admin.getByRole("link", { name: /Omar Sample started following you/ })).toHaveAttribute("href", "/u/omar_sample");
+  await admin.goto("/upload");
+  await admin.locator('input[type="file"][accept*=".pdf"]').setInputFiles({ name: "tips.txt", mimeType: "text/plain", buffer: Buffer.from("Sleep well before exams.") });
+  await expect(admin.getByText("· Uploaded")).toBeVisible();
+  await admin.getByLabel("Title").fill("Exam week tips");
+  await admin.getByLabel("Description").fill("A short list of tips for exam week.");
+  await admin.getByRole("combobox", { name: "Subject" }).fill("Calculus");
+  await admin.getByRole("option", { name: "Calculus", exact: true }).click();
+  await admin.getByLabel("Category").selectOption({ index: 1 });
+  await admin.getByRole("checkbox").check();
+  await admin.getByRole("button", { name: "Publish resource" }).click();
+  await expect(admin).toHaveURL(/\/notes\/exam-week-tips/);
+  await omar.goto("/dashboard/notifications");
+  await expect(omar.getByRole("link", { name: /Sample Admin shared “Exam week tips”/ })).toHaveCount(1);
+
+  // Followed from a note, unfollowed from the list.
+  await omar.goto(admin.url().split("?")[0]);
+  await expect(omar.getByRole("button", { name: "Following Sample Admin" })).toBeVisible();
+  await omar.goto("/u/omar_sample/following");
+  await omar.getByRole("button", { name: "Following Sample Admin" }).click();
+  await expect(omar.getByText("Not following anyone yet")).toBeVisible();
+
+  const visitor = await session(browser);
+  await visitor.goto("/u/site_admin");
+  await visitor.getByRole("button", { name: "Follow Sample Admin" }).click();
+  await expect(visitor).toHaveURL(/\/login\?next=/);
 });
 
 // Tests from here on need nothing made by the ones above, so they run beside them on a site of their own.
@@ -1461,6 +1515,74 @@ test("a short Unote link opens only with its PIN or QR code", { tag: "@apart" },
   await owner.screenshot({ path: "test-results/shots/pin_page.png" });
   await owner.goto(long);
   await expect(owner.getByRole("heading", { name: "Access removed" })).toBeVisible();
+});
+
+test("a member's username is their own Unote page, with a PIN they can reset by email", { tag: "@apart" }, async ({ browser }) => {
+  const link = "/unote/omar_sample";
+  const visitor = await session(browser);
+  await visitor.goto(link);
+  await expect(visitor.getByText("This name belongs to a member")).toBeVisible();
+  await expect(visitor.getByLabel("Page text")).toHaveCount(0);
+  const origin = new URL(visitor.url()).origin;
+  const write = await visitor.request.post("/api/unote/omar_sample", { headers: { origin }, data: { content: "mine", base: 0, writer: { id: "abcdefgh12", caret: 0 } } });
+  expect(write.status()).toBe(403);
+  await visitor.goto("/unote");
+  await visitor.getByLabel("Page name").fill("omar_sample");
+  await visitor.getByLabel("Choose a 6-digit PIN").fill("905172");
+  await visitor.getByRole("button", { name: "Open page" }).click();
+  await expect(visitor.getByText("only they can use it")).toBeVisible();
+
+  const omar = await session(browser, "omar@unote.test");
+  await omar.goto("/unote");
+  await omar.screenshot({ path: "test-results/shots/unote_mine.png" });
+  await omar.getByRole("link", { name: "Set up" }).click();
+  await expect(omar).toHaveURL(/omar_sample$/);
+  await omar.getByLabel("6-digit PIN").fill("482915");
+  await omar.getByRole("button", { name: "Set up my page" }).click();
+  await omar.getByLabel("Page text").fill("Omar's plan");
+  await expect(omar.locator("#main").getByText("Saved", { exact: true })).toBeVisible();
+
+  // It is his on another device too, and theirs only with the PIN.
+  const laptop = await session(browser);
+  await laptop.goto(link);
+  await expect(laptop.getByLabel("6-digit PIN")).toBeVisible();
+  for (let i = 0; i < 9; i++) {
+    await laptop.getByLabel("6-digit PIN").fill(`11223${i}`);
+    await laptop.getByRole("button", { name: "Open page" }).click();
+    await expect(laptop.getByRole("button", { name: "Open page" })).toBeEnabled();
+  }
+  await expect(laptop.getByText("Too many wrong tries")).toBeVisible();
+
+  // Forgotten: only the account's own email gets a link, and the answer never says which it was.
+  const outbox = () => { try { return readFileSync(".data/e2e-apart/outbox.log", "utf8"); } catch { return ""; } };
+  for (const email of ["maya@unote.test", "omar@unote.test"]) {
+    await laptop.goto(link);
+    await laptop.getByRole("link", { name: "Forgot PIN?" }).click();
+    await expect(laptop.getByLabel("Unote page name")).toHaveValue("omar_sample");
+    await laptop.getByLabel("Email").fill(email);
+    await laptop.getByRole("button", { name: "Send reset link" }).click();
+    await expect(laptop.getByText("a reset link is on its way")).toBeVisible();
+  }
+  expect(outbox()).not.toContain("maya@unote.test");
+  const reset = outbox().match(/http\S+reset-pin\?token=\S+/g)!;
+  expect(reset).toHaveLength(1);
+  await laptop.goto(reset[0]);
+  await laptop.getByLabel("New 6-digit PIN").fill("730264");
+  await laptop.screenshot({ path: "test-results/shots/pin_reset.png" });
+  await laptop.getByRole("button", { name: "Save new PIN" }).click();
+  await expect(laptop.getByLabel("Page text")).toHaveValue("Omar's plan");
+  await laptop.goto(reset[0]);
+  await laptop.getByLabel("New 6-digit PIN").fill("615038");
+  await laptop.getByRole("button", { name: "Save new PIN" }).click();
+  await expect(laptop.getByText("invalid or has expired")).toBeVisible();
+
+  // The block from wrong tries is lifted, and the new PIN works for a friend.
+  await visitor.goto(link);
+  await visitor.getByLabel("6-digit PIN").fill("730264");
+  await visitor.getByRole("button", { name: "Open page" }).click();
+  await expect(visitor.getByLabel("Page text")).toHaveValue("Omar's plan");
+  await omar.goto("/dashboard/notifications");
+  await expect(omar.getByRole("link", { name: /PIN of your Unote page “omar_sample” was reset/ })).toBeVisible();
 });
 
 test("no console errors or warnings were seen", () => {

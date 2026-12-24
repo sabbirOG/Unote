@@ -88,6 +88,13 @@ export const passwordResets = pgTable("password_resets", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 
+export const pinResets = pgTable("pin_resets", {
+  tokenHash: text("token_hash").primaryKey(),
+  slug: text("slug").notNull(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
 /** Someone credited on a note: a member when `userId` is set, otherwise just a name. */
 export type Person = { name: string; userId?: string };
 
@@ -138,6 +145,12 @@ export const notes = pgTable("notes", {
 
 const userId = () => uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" });
 const noteId = () => uuid("note_id").notNull().references(() => notes.id, { onDelete: "cascade" });
+
+export const follows = pgTable("follows", {
+  followerId: uuid("follower_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  followingId: uuid("following_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.followerId, t.followingId] }), index("follows_following_idx").on(t.followingId)]);
 
 // A member's vote on a note: 1 up, -1 down.
 export const likes = pgTable("likes", { userId: userId(), noteId: noteId(), value: integer("value").notNull().default(1), createdAt: createdAt() },
@@ -216,6 +229,8 @@ export const pads = pgTable("pads", {
   writer: jsonb("writer").$type<Writer>(),
   /** Hash of the cookie of the browser that made a private page. */
   owner: text("owner"),
+  /** The member who made it, when signed in. They own it on every device and can reset its PIN by email. */
+  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
   /** Hash of the PIN that opens a page with a short name. */
   pin: text("pin"),
   /** The owner closed this address. Kept so it cannot be reused. */

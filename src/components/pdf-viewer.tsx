@@ -9,10 +9,15 @@ const CHUNK = 256 * 1024;
 const ZOOMS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
 const GAP = 12;
 
-/** Saves a small copy of the drawn first page, if there is none yet. Failing only means no picture. */
+const PREVIEW_WIDTH = 1400;
+/** Phones refuse canvases much larger than this. */
+const MAX_PIXELS = 16_000_000;
+
+/** Saves a copy of the drawn first page, unless there is one as sharp already. Failing only means no picture. */
 async function savePreview(address: string, page: HTMLCanvasElement) {
-  if ((await fetch(address, { method: "HEAD", cache: "no-store" })).ok) return;
-  const scale = Math.min(1, 800 / page.width);
+  const scale = Math.min(1, PREVIEW_WIDTH / page.width);
+  const saved = await fetch(address, { cache: "no-store" });
+  if (saved.ok && (await createImageBitmap(await saved.blob())).width >= page.width * scale * 0.9) return;
   const small = document.createElement("canvas");
   small.width = Math.round(page.width * scale);
   small.height = Math.round(page.height * scale);
@@ -20,7 +25,7 @@ async function savePreview(address: string, page: HTMLCanvasElement) {
   context.fillStyle = "#fff";
   context.fillRect(0, 0, small.width, small.height);
   context.drawImage(page, 0, 0, small.width, small.height);
-  const image = await new Promise<Blob | null>((done) => small.toBlob(done, "image/jpeg", 0.7));
+  const image = await new Promise<Blob | null>((done) => small.toBlob(done, "image/jpeg", 0.8));
   if (image) await fetch(address, { method: "PUT", body: image });
 }
 
@@ -58,7 +63,8 @@ function Sheet({ doc, number, width, ratio, rotation, root, onDrawn, onFail }: {
       const base = page.getViewport({ scale: 1, rotation: turned });
       setOwn({ rotation, ratio: base.height / base.width });
       const viewport = page.getViewport({ scale: width / base.width, rotation: turned });
-      const dpr = window.devicePixelRatio || 1;
+      // Drawn finer than an ordinary screen shows, so handwriting has clean edges.
+      const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), Math.sqrt(MAX_PIXELS / (viewport.width * viewport.height)));
       el.width = Math.floor(viewport.width * dpr);
       el.height = Math.floor(viewport.height * dpr);
       task = page.render({ canvas: el, viewport, transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0] });

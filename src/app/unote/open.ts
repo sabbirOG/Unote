@@ -4,9 +4,10 @@ import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
 import type { FormState } from "@/lib/constants";
 import { cleanName, KEY_LENGTH, pinProblem, privateSlug, shortName } from "@/lib/unote";
-import { hashPassword, randomId } from "@/server/crypto";
+import { randomId } from "@/server/crypto";
 import { allow, clientIp, TOO_MANY } from "@/server/rate-limit";
 import { claimOwner } from "@/server/unote-owner";
+import { makePinned } from "@/server/unote-pin";
 
 export async function openShare(_: FormState, form: FormData): Promise<FormState> {
   const name = String(form.get("name") ?? "");
@@ -21,9 +22,8 @@ export async function openShare(_: FormState, form: FormData): Promise<FormState
     const problem = pinProblem(pin);
     if (problem) return { error: problem };
     if (!allowed) return { error: TOO_MANY };
-    const [made] = await db.insert(schema.pads).values({ slug: open, content: "", revision: 1, pin: await hashPassword(pin), owner: await claimOwner() })
-      .onConflictDoNothing().returning({ slug: schema.pads.slug });
-    if (!made) return { error: `The name “${open}” is already used. Choose another.` };
+    const refused = await makePinned(open, pin);
+    if (refused) return { error: refused };
     redirect(`/unote/${open}`);
   }
 

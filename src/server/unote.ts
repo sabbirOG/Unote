@@ -3,7 +3,7 @@ import { db, schema } from "@/db";
 import type { Share, SaveResult, Writer } from "@/lib/unote";
 
 const { pads } = schema;
-export const validSlug = (slug: string) => /^[a-z0-9][a-z0-9_-]{1,48}$/.test(slug);
+export const validSlug = (slug: string) => /^[a-z0-9_][a-z0-9_-]{1,48}$/.test(slug);
 
 /** A page that does not exist yet is revision 0. */
 export async function readShare(slug: string): Promise<Share> {
