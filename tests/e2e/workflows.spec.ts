@@ -562,6 +562,14 @@ test("a long PDF opens in parts and fills the screen", async ({ browser }) => {
   await page.getByRole("combobox", { name: "Subject" }).fill("Calculus");
   await page.getByRole("option", { name: "Calculus", exact: true }).click();
   await page.getByLabel("Category").selectOption({ index: 1 });
+  // One reference is a member, found by a few letters; the other is just a name.
+  const references = page.getByRole("combobox", { name: /^References/ });
+  await references.fill("@omar");
+  await page.getByRole("option", { name: /Omar Sample/ }).click();
+  await references.fill("Dr. Rahman");
+  await references.press("Enter");
+  await expect(page.getByRole("list", { name: "Added references" }).getByRole("listitem")).toHaveCount(2);
+  await page.screenshot({ path: "test-results/shots/references.png" });
   await page.getByRole("checkbox").check();
   const part = page.waitForResponse((r) => r.url().includes("preview=1") && r.status() === 206);
   const picture = page.waitForResponse((r) => r.url().endsWith("/preview") && r.request().method() === "PUT");
@@ -572,11 +580,20 @@ test("a long PDF opens in parts and fills the screen", async ({ browser }) => {
   expect((await picture).status()).toBe(204);
   const address = (await picture).url();
 
+  await expect(page.getByRole("complementary").getByRole("link", { name: "Omar Sample" })).toHaveAttribute("href", /^\/u\//);
+  await expect(page.getByRole("complementary").getByText("Dr. Rahman")).toBeVisible();
   // With the file held back, the saved first page is already on screen for another reader.
   const reader = await session(browser, "omar@unote.test");
   await reader.route("**/file?preview=1*", () => {});
   await reader.goto(page.url());
   await expect.poll(() => reader.locator(`img[src$="/preview"]`).evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(300);
+  // Once the file arrives, the real page takes the picture's place without any scrolling.
+  await reader.unroute("**/file?preview=1*");
+  await reader.reload();
+  await expect(reader.locator(`img[src$="/preview"]`)).toHaveCount(0);
+  await expect.poll(() => reader.locator(`[data-page="1"] canvas`).evaluate((c: HTMLCanvasElement) => c.width)).toBeGreaterThan(300);
+  await reader.goto("/dashboard/notifications");
+  await expect(reader.getByRole("link", { name: /added you as a reference on “A very long scanned handout”/ })).toHaveCount(1);
   // Only the uploader or an admin can set it.
   // Asked outside the page, so the refusal is not logged as a console error.
   const refused = await reader.request.put(address, { headers: { Origin: new URL(address).origin }, data: Buffer.from([0xff, 0xd8, 0xff]) });
@@ -654,6 +671,62 @@ test("a missing subject can be added while uploading", async ({ browser }) => {
   await expect(page.getByRole("option", { name: "Marine Ecology", exact: true })).toBeVisible();
 });
 
+test("an announcement reaches members at once, and notifications can be deleted", async ({ browser }) => {
+  const [admin, member, other] = [await session(browser, "admin@unote.test"), await session(browser, "maya@unote.test"), await session(browser, "maya@unote.test")];
+  await Promise.all([member.goto("/notes"), other.goto("/notes")]);
+  await member.waitForTimeout(1500);
+  const send = async (message: string, link = "") => {
+    await admin.goto("/admin/announce");
+    await admin.getByLabel("Message").fill(message);
+    await admin.getByLabel("Link").fill(link);
+    await admin.getByRole("button", { name: "Send to everyone" }).click();
+  };
+  await send("Bad link", "javascript:alert(1)");
+  await expect(admin.getByText("Start with / or https://")).toBeVisible();
+  await send("Exam week: past papers are ready", "/subjects");
+  await expect(admin.getByText(/^Sent to \d+ members\.$/)).toBeVisible();
+  await expect(admin.getByRole("listitem").filter({ hasText: "Exam week: past papers are ready" })).toBeVisible();
+  await expect(member.getByText("Exam week: past papers are ready")).toBeVisible(); // the popup
+  await send("Second notice");
+  await expect(member.getByText("Second notice")).toBeVisible();
+
+  const bell = (page: Page) => page.getByRole("banner").getByRole("link", { name: /^Notifications/ });
+  const panel = member.getByRole("dialog", { name: "Notifications" });
+  const row = (text: string) => panel.getByRole("listitem").filter({ hasText: text });
+  await bell(member).click();
+  await member.screenshot({ path: "test-results/shots/announcement.png" });
+  // A short drag springs back; a long one deletes, without opening the link.
+  const swipe = async (by: number) => {
+    const box = (await row("Second notice").boundingBox())!;
+    await member.mouse.move(box.x + 250, box.y + 25);
+    await member.mouse.down();
+    await member.mouse.move(box.x + 250 - by, box.y + 25, { steps: 6 });
+    if (by > 100) await member.screenshot({ path: "test-results/shots/swipe.png" });
+    await member.mouse.up();
+  };
+  await swipe(40);
+  await expect(row("Second notice")).toHaveCount(1);
+  await swipe(160);
+  await expect(row("Second notice")).toHaveCount(0);
+  await expect(member).toHaveURL(/\/notes$/);
+  await bell(other).click();
+  await expect(other.getByRole("dialog", { name: "Notifications" }).getByRole("listitem").filter({ hasText: "Exam week" })).toHaveCount(1);
+  await expect(other.getByRole("dialog", { name: "Notifications" }).getByText("Second notice")).toHaveCount(0);
+
+  // Delete all asks once more, and empties the member's other tab too.
+  await panel.getByRole("button", { name: "Delete all" }).click();
+  await panel.getByRole("button", { name: "Press again to delete all" }).click();
+  await expect(panel.getByText("Nothing yet.")).toBeVisible();
+  await expect(other.getByRole("dialog", { name: "Notifications" }).getByText("Nothing yet.")).toBeVisible();
+  await member.reload();
+  await expect(bell(member)).toHaveAccessibleName("Notifications");
+  await member.goto("/dashboard/notifications");
+  await expect(member.getByText("Nothing yet")).toBeVisible();
+  // Members cannot reach the page that sends them.
+  await member.goto("/admin/announce");
+  await expect(member.getByRole("button", { name: "Send to everyone" })).toHaveCount(0);
+});
+
 // Tests from here on need nothing made by the ones above, so they run beside them on a site of their own.
 test("Unote saves and syncs between two visitors", { tag: "@apart" }, async ({ browser }) => {
   const a = await session(browser);
@@ -670,6 +743,13 @@ test("Unote saves and syncs between two visitors", { tag: "@apart" }, async ({ b
   await expect(b.getByLabel("Page text")).toHaveValue("Meet at 6pm in the library.");
   await b.getByLabel("Page text").fill("Moved to 7pm.");
   await expect(a.getByLabel("Page text")).toHaveValue("Moved to 7pm.", { timeout: 10_000 });
+
+  // The QR code carries the page's own address, and fits a phone.
+  await a.setViewportSize({ width: 375, height: 720 });
+  await a.getByRole("button", { name: "QR code" }).click();
+  await expect(a.getByRole("img", { name: "QR code for this page" })).toBeInViewport({ ratio: 1 });
+  await expect(a.getByRole("dialog").getByText(a.url())).toBeVisible();
+  await a.screenshot({ path: "test-results/shots/qr.png" });
 });
 
 test("upload and file APIs refuse abuse", { tag: "@apart" }, async ({ request, baseURL }) => {

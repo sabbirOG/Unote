@@ -10,6 +10,8 @@ import { NoteGrid } from "@/components/note-card";
 import { LiveThread } from "@/components/live-thread";
 import { CommentBody } from "@/components/comment-body";
 import { Votes } from "@/components/votes";
+import { QrButton } from "@/components/qr-button";
+import { withUsernames } from "@/server/people";
 import { PdfViewer } from "@/components/pdf-viewer";
 import { RatingInput } from "@/components/rating-input";
 import { Reactions, ShareButton } from "@/components/reactions";
@@ -88,6 +90,7 @@ export default async function NotePage({ params }: Props) {
     ["Uploaded", formatDate(note.createdAt)],
   ];
 
+  const people = await withUsernames(note.people);
   const tallies = new Map((await db.select({
     id: commentVotes.commentId,
     up: sql<number>`(count(*) filter (where ${commentVotes.value} = 1))::int`,
@@ -147,6 +150,7 @@ export default async function NotePage({ params }: Props) {
         {approved
           ? <Reactions noteId={note.id} slug={note.slug} saved={saved.length > 0} votes={{ up: note.likeCount, down: note.downCount, mine: liked[0]?.value ?? 0 }} signedIn={Boolean(user)} />
           : <ShareButton />}
+        {approved && <QrButton />}
         <div className="ml-auto flex gap-2">
           {canManage && (
             <>
@@ -255,6 +259,16 @@ export default async function NotePage({ params }: Props) {
                 <dd className="text-right font-medium">{href ? <Link href={href} className="hover:text-brand">{value}</Link> : value}</dd>
               </div>
             ))}
+            {people.length > 0 && (
+              <div className="flex justify-between gap-4 px-4 py-3 text-sm">
+                <dt className="text-muted">References</dt>
+                <dd className="min-w-0 text-right font-medium">
+                  {people.map((p, i) => (
+                    <span key={p.username ?? p.name} className="break-words">{i > 0 && ", "}{p.username ? <Link href={`/u/${p.username}`} className="text-brand hover:underline">{p.name}</Link> : p.name}</span>
+                  ))}
+                </dd>
+              </div>
+            )}
           </dl>
         </aside>
       </div>

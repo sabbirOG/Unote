@@ -4,6 +4,7 @@ import { Check, CircleAlert, Download, Globe, Loader2, Lock } from "lucide-react
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { QrButton } from "@/components/qr-button";
 import { ShareButton } from "@/components/reactions";
 import { UNOTE_MAX_CHARS } from "@/lib/constants";
 import { mergeText, moveCaret } from "@/lib/merge";
@@ -309,6 +310,7 @@ export function ShareEditor({ slug, initial, owner }: { slug: string; initial: S
           {{ saved: "Saved", saving: "Saving…", conflict: "Changed elsewhere", error: message, paused: "Paused. Tap to continue." }[status]}
         </p>
         <ShareButton label="Copy link" />
+        <QrButton />
         <button className="btn btn-secondary" disabled={empty} onClick={() => {
           const a = document.createElement("a");
           a.href = URL.createObjectURL(new Blob([latest.current], { type: "text/plain;charset=utf-8" }));

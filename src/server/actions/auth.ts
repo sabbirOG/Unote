@@ -11,6 +11,7 @@ import { hashPassword, newToken, sha256, verifyPassword } from "../crypto";
 import { sendMail } from "../mail";
 import { allow, clientIp, TOO_MANY } from "../rate-limit";
 import { getSettings } from "../settings";
+import { notify } from "../notify";
 import { logUser } from "../activity";
 import { universityExists } from "../universities";
 import { BOT_CHECK_FAILED, passedBotCheck } from "../turnstile";
@@ -53,6 +54,7 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
   }
   await createSession(userId);
   await logUser(userId, "account.register");
+  await notify(userId, "Welcome to NotesforNotes. Find notes in the library, or upload your own.", "/notes");
   go(safeNext(form.get("next")), "welcome");
   return null;
 }
@@ -124,6 +126,7 @@ export async function resetPassword(_: FormState, form: FormData): Promise<FormS
   });
   if (!done) return { error: "This reset link is invalid or has expired. Request a new one." };
   await logUser(done, "password.reset");
+  await notify(done, "Your password was reset. If this was not you, reset it again now.", "/forgot-password");
   go("/login", "password-reset");
   return null;
 }
@@ -142,5 +145,6 @@ export async function changePassword(_: FormState, form: FormData): Promise<Form
   await db.delete(sessions).where(eq(sessions.userId, me.id));
   await createSession(me.id);
   await logUser(me.id, "password.changed");
+  await notify(me.id, "Your password was changed. If this was not you, reset it now.", "/forgot-password");
   return { ok: "Password updated. Other devices were signed out." };
 }

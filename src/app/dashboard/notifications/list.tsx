@@ -2,9 +2,9 @@
 
 import { Bell } from "lucide-react";
 import { useEffect, useState } from "react";
-import { NoticeRow } from "@/components/notice-row";
+import { DeleteAll, NoticeRow } from "@/components/notice-row";
 import { EmptyState } from "@/components/ui";
-import { NOTICE_EVENT, READ_EVENT, SYNC_EVENT, type Notice } from "@/lib/notifications";
+import { GONE_EVENT, isGone, NOTICE_EVENT, READ_EVENT, SYNC_EVENT, type Gone, type Notice } from "@/lib/notifications";
 import { markNotificationsRead } from "@/server/actions/notifications";
 
 /** Adds new arrivals; ones already shown keep their highlight while they are being read. */
@@ -21,10 +21,13 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
     const one = (e: Event) => setItems((list) => merge(list, [(e as CustomEvent<Notice>).detail]));
     const many = (e: Event) => setItems((list) => merge(list, (e as CustomEvent<Notice[]>).detail));
     window.addEventListener(NOTICE_EVENT, one);
+    const drop = (e: Event) => setItems((list) => list.filter((i) => !isGone(i.id, (e as CustomEvent<Gone>).detail)));
     window.addEventListener(SYNC_EVENT, many);
+    window.addEventListener(GONE_EVENT, drop);
     return () => {
       window.removeEventListener(NOTICE_EVENT, one);
       window.removeEventListener(SYNC_EVENT, many);
+      window.removeEventListener(GONE_EVENT, drop);
     };
   }, []);
 
@@ -46,10 +49,13 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
     return <EmptyState icon={<Bell className="size-5" />} title="Nothing yet">You will hear here when someone comments on, replies to or upvotes your work, or an upload is reviewed.</EmptyState>;
   }
   return (
-    <ul className="card divide-y divide-line overflow-hidden">
-      {items.map((i) => (
-        <li key={i.id}><NoticeRow notice={i} /></li>
-      ))}
-    </ul>
+    <>
+      <div className="mb-3 flex justify-end text-sm font-semibold"><DeleteAll newest={items[0].id} className="btn btn-secondary btn-sm" /></div>
+      <ul className="card divide-y divide-line overflow-hidden">
+        {items.map((i) => (
+          <li key={i.id}><NoticeRow notice={i} /></li>
+        ))}
+      </ul>
+    </>
   );
 }

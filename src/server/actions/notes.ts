@@ -11,6 +11,7 @@ import { logUser } from "../activity";
 import { getUser } from "../auth";
 import { randomId } from "../crypto";
 import { inspectFile } from "../files";
+import { resolvePeople, tellPeople } from "../people";
 import { allow, TOO_MANY } from "../rate-limit";
 import { announce } from "../seo";
 import { getSettings } from "../settings";
@@ -33,6 +34,9 @@ const metadata = z.object({
   categoryId: z.preprocess((v) => Number(v), z.number("Choose a category").int().positive("Choose a category")),
   departmentId: optionalId,
   universityId: optionalId,
+  people: z.preprocess((v) => {
+    try { return v ? JSON.parse(String(v)) : []; } catch { return null; }
+  }, z.array(z.object({ name: z.string().trim().min(1).max(80), username: z.string().max(40).optional() }), "Check the references").max(10, "Name at most 10 people")),
   semester: z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().int().min(1).max(12).nullable()),
 });
 
@@ -108,8 +112,10 @@ export async function createNote(_: FormState, form: FormData): Promise<FormStat
   await storage().remove(data.fileKey);
   const approved = settings.autoApprove || user.role === "admin";
   const slug = `${slugify(data.title) || "resource"}-${randomId(6)}`;
+  const people = await resolvePeople(data.people);
   await db.insert(notes).values({
     ...rest,
+    people,
     subjectId,
     slug,
     ownerId: user.id,
@@ -122,7 +128,10 @@ export async function createNote(_: FormState, form: FormData): Promise<FormStat
   });
   if (!user.universityId && data.universityId && user.role !== "admin") await joinUniversity(user.id, data.universityId);
   await logUser(user.id, "resource.upload", data.title);
-  if (approved) announce({ slug, courseCode: data.courseCode });
+  if (approved) {
+    announce({ slug, courseCode: data.courseCode });
+    await tellPeople({ slug, title: data.title, ownerId: user.id }, people);
+  }
   revalidatePath("/", "layout");
   go(`/notes/${slug}`, approved ? "published" : "submitted");
   return null;
@@ -148,8 +157,14 @@ export async function updateNote(_: FormState, form: FormData): Promise<FormStat
   const subjectId = values.subjectId ?? await addSubject(user.id, values.newSubject, values.departmentId);
   if (!subjectId) return { error: TOO_MANY_SUBJECTS };
   const { id, newSubject: _newSubject, ...rest } = values;
-  await db.update(notes).set({ ...rest, subjectId, status, rejectionReason: "", updatedAt: new Date() }).where(eq(notes.id, id));
+  const people = await resolvePeople(data.people);
+  await db.update(notes).set({ ...rest, people, subjectId, status, rejectionReason: "", updatedAt: new Date() }).where(eq(notes.id, id));
   await logUser(user.id, "resource.edit", rest.title);
+  // Only those newly named; the others already know.
+  if (status === "approved") {
+    const before = new Set(note.people.map((p) => p.userId));
+    await tellPeople({ slug: note.slug, title: rest.title, ownerId: note.ownerId }, people.filter((p) => !before.has(p.userId)));
+  }
   revalidatePath("/", "layout");
   go(`/notes/${note.slug}`, status === "pending" ? "resubmitted" : "saved");
   return null;

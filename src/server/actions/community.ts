@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, gt, ne, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
@@ -9,12 +9,12 @@ import { REPORT_REASONS, type FormState } from "@/lib/constants";
 import { logUser } from "../activity";
 import { getUser } from "../auth";
 import { canStillEdit, EDIT_DAYS } from "@/lib/utils";
-import { notify } from "../notify";
+import { notify, notifyOnce } from "../notify";
 import { publish } from "../realtime";
 import { allow, TOO_MANY } from "../rate-limit";
 import { parse } from "./shared";
 
-const { notes, likes, bookmarks, reviews, comments, commentVotes, reports, notifications } = schema;
+const { notes, likes, bookmarks, reviews, comments, commentVotes, reports } = schema;
 const SIGN_IN: FormState = { error: "Sign in to do that." };
 /** Tells everyone reading the note that its discussion changed. */
 const changed = (noteId: string) => after(() => publish(noteId, { type: "thread" }));
@@ -72,9 +72,7 @@ export async function vote(target: "note" | "comment", id: string, value: number
   if (value === 1 && owner !== user.id) {
     const message = `${user.displayName} upvoted your ${comment ? "comment on" : "upload"} “${note.title}”.`;
     const link = `/notes/${note.slug}${comment ? "#comments" : ""}`;
-    const [told] = await db.select({ id: notifications.id }).from(notifications)
-      .where(and(eq(notifications.userId, owner), eq(notifications.message, message), gt(notifications.createdAt, new Date(Date.now() - 86_400_000)))).limit(1);
-    if (!told) await notify(owner, message, link, { kind: "upvote", actor: user.displayName });
+    await notifyOnce(owner, message, link, { kind: "upvote", actor: user.displayName }, 1);
   }
   revalidatePath(`/notes/${note.slug}`);
   return { ok: true };

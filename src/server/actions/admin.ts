@@ -8,8 +8,10 @@ import { db, schema } from "@/db";
 import { HARD_MAX_UPLOAD_MB, type FormState } from "@/lib/constants";
 import { slugify } from "@/lib/utils";
 import { getUser } from "../auth";
-import { notify } from "../notify";
+import { notify, notifyEveryone } from "../notify";
+import { tellPeople } from "../people";
 import { publish } from "../realtime";
+import { allow, TOO_MANY } from "../rate-limit";
 import { announce } from "../seo";
 import { previewKey, storage } from "../storage";
 import { isUniqueViolation, parse } from "./shared";
@@ -45,6 +47,7 @@ export async function moderateNote(_: FormState, form: FormData): Promise<FormSt
   } else if (data.op === "approve") {
     await db.update(notes).set({ status: "approved", rejectionReason: "" }).where(eq(notes.id, note.id));
     announce(note);
+    await tellPeople(note, note.people);
   } else if (data.op === "reject") {
     if (data.reason.length < 3) return { error: "Give the uploader a short reason." };
     await db.update(notes).set({ status: "rejected", rejectionReason: data.reason, featured: false }).where(eq(notes.id, note.id));
@@ -109,6 +112,9 @@ export async function handleReport(_: FormState, form: FormData): Promise<FormSt
     if (note && note.ownerId !== me.id) await notify(note.ownerId, `Your upload “${note.title}” was removed after a community report.`, `/notes/${note.slug}`);
   }
   await log(me.id, `report.${data.op}`, `Report #${report.id}`);
+  if (report.reporterId && report.reporterId !== me.id) {
+    await notify(report.reporterId, data.op === "dismiss" ? "We looked at your report and found nothing against the guidelines. Thank you for telling us." : "We acted on your report. Thank you for telling us.", "/guidelines");
+  }
   revalidatePath("/", "layout");
   return { ok: "Report handled." };
 }
@@ -185,6 +191,23 @@ export async function saveSettings(_: FormState, form: FormData): Promise<FormSt
   await log(me.id, "settings.update", "Platform settings");
   revalidatePath("/", "layout");
   return { ok: "Settings saved." };
+}
+
+/** A notification to every active member. */
+export async function sendAnnouncement(_: FormState, form: FormData): Promise<FormState> {
+  const me = await admin();
+  if (!me) return DENIED;
+  const { data, error } = parse(z.object({
+    message: z.string().trim().min(3, "Write the message").max(400),
+    // A page of this site, or a secure outside address.
+    link: z.string().trim().max(300).refine((v) => !v || /^\/(?![\/\\])/.test(v) || (/^https:\/\//i.test(v) && z.url().safeParse(v).success), "Start with / or https://"),
+  }), form);
+  if (error) return error;
+  if (!(await allow(`announce:${me.id}`, 10, 3600))) return { error: TOO_MANY };
+  const count = await notifyEveryone(data.message, data.link || "/dashboard/notifications");
+  await log(me.id, "announcement.send", `${count} members`, data.message);
+  revalidatePath("/admin", "layout");
+  return { ok: `Sent to ${count} members.` };
 }
 
 export async function deleteShare(_: FormState, form: FormData): Promise<FormState> {

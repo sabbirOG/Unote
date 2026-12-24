@@ -20,6 +20,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     { href: "/admin/users", label: "Users" },
     { href: "/admin/taxonomy", label: "Categories" },
     { href: "/admin/unote", label: "Unote" },
+    { href: "/admin/announce", label: "Announcements" },
     { href: "/admin/settings", label: "Settings" },
     { href: "/admin/activity", label: "Activity log" },
     { href: "/admin/user-activity", label: "User activity" },

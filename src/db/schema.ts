@@ -88,6 +88,9 @@ export const passwordResets = pgTable("password_resets", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 
+/** Someone credited on a note: a member when `userId` is set, otherwise just a name. */
+export type Person = { name: string; userId?: string };
+
 export const notes = pgTable("notes", {
   id: uuid("id").primaryKey().defaultRandom(),
   slug: text("slug").notNull().unique(),
@@ -114,6 +117,7 @@ export const notes = pgTable("notes", {
   downloadCount: integer("download_count").notNull().default(0),
   likeCount: integer("like_count").notNull().default(0),
   downCount: integer("down_count").notNull().default(0),
+  people: jsonb("people").$type<Person[]>().notNull().default([]),
   ratingSum: integer("rating_sum").notNull().default(0),
   ratingCount: integer("rating_count").notNull().default(0),
   createdAt: createdAt(),

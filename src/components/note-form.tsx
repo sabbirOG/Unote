@@ -9,13 +9,14 @@ import { cn, formatBytes, plural } from "@/lib/utils";
 import { createNote, updateNote } from "@/server/actions/notes";
 import type { Taxonomy } from "@/server/queries";
 import { ActionForm, Field, FieldError, Submit } from "./form";
+import { PeopleField, type PersonInput } from "./people-field";
 import { SubjectField } from "./subject-field";
 import { UniversityField } from "./university-field";
 
 export type NoteDefaults = {
   id: string; title: string; description: string; keywords: string; courseCode: string;
   subjectId: number | null; categoryId: number | null; departmentId: number | null;
-  universityId: number | null; semester: number | null;
+  universityId: number | null; semester: number | null; people: PersonInput[];
 };
 
 type Upload =
@@ -236,6 +237,7 @@ export function NoteForm({ taxonomy, maxMb, note, university }: { taxonomy: Taxo
           {SEMESTERS.map((s) => <option key={s} value={s}>Semester {s}</option>)}
         </Field>
         <Field className="sm:col-span-2" label="Keywords" name="keywords" optional maxLength={200} defaultValue={note?.keywords} hint="Separate with commas" placeholder="trees, heaps, recursion" />
+        <PeopleField className="sm:col-span-2" initial={note?.people} />
       </div>
 
       {!note && (

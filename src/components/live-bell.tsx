@@ -4,9 +4,9 @@ import { Bell } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { NOTICE_EVENT, READ_EVENT, SYNC_EVENT, type LiveMessage, type Notice } from "@/lib/notifications";
+import { GONE_EVENT, isGone, NOTICE_EVENT, READ_EVENT, SYNC_EVENT, type Gone, type LiveMessage, type Notice } from "@/lib/notifications";
 import { markNotificationRead, markNotificationsRead } from "@/server/actions/notifications";
-import { NoticeRow } from "./notice-row";
+import { DeleteAll, NoticeRow } from "./notice-row";
 import { toast } from "./toaster";
 import { useLive } from "./use-live";
 
@@ -57,6 +57,7 @@ export function LiveBell({ initial }: { initial: number }) {
 
   const receive = useCallback((message: LiveMessage) => {
     if (message.type === "read-one") return readOne(message.id);
+    if (message.type === "gone") return emit(GONE_EVENT, message.what);
     if (message.type === "read") {
       readUpTo(message.upTo);
       return emit(READ_EVENT, message.upTo);
@@ -76,6 +77,19 @@ export function LiveBell({ initial }: { initial: number }) {
   }, [readUpTo, readOne]);
 
   useLive("/api/notifications/ticket", receive, () => void sync());
+
+  // Deleted here, on the list page or on another device.
+  useEffect(() => {
+    const drop = (e: Event) => {
+      const what = (e as CustomEvent<Gone>).detail;
+      setItems((list) => list && list.filter((i) => !isGone(i.id, what)));
+      if (!unread.current) return void sync();
+      for (const id of unread.current) if (isGone(id, what)) unread.current.delete(id);
+      setCount(unread.current.size);
+    };
+    window.addEventListener(GONE_EVENT, drop);
+    return () => window.removeEventListener(GONE_EVENT, drop);
+  }, [sync]);
 
   // The list page marks things read in this tab.
   useEffect(() => {
@@ -134,7 +148,10 @@ export function LiveBell({ initial }: { initial: number }) {
             {items?.length === 0 && <li className="px-4 py-8 text-center text-sm text-muted">Nothing yet.</li>}
             {!items && <li className="px-4 py-8 text-center text-sm text-muted">Loading…</li>}
           </ul>
-          <Link href="/dashboard/notifications" onClick={() => setOpen(false)} className="block border-t border-line px-4 py-3 text-center text-sm font-semibold hover:bg-sunken">See all</Link>
+          <div className="flex items-center justify-between border-t border-line px-4 py-3 text-sm font-semibold">
+            <Link href="/dashboard/notifications" onClick={() => setOpen(false)} className="hover:underline">See all</Link>
+            <DeleteAll newest={items?.[0]?.id} className="hover:underline" />
+          </div>
         </div>
       )}
     </div>

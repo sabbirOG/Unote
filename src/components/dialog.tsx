@@ -3,15 +3,15 @@
 import { X } from "lucide-react";
 import { useId, useRef, type ReactNode } from "react";
 
-export function Dialog({ trigger, title, description, children, triggerClassName = "btn btn-secondary", triggerLabel }: {
+export function Dialog({ trigger, title, description, children, triggerClassName = "btn btn-secondary", triggerLabel, onOpen }: {
   trigger: ReactNode; title: string; description?: string; children: ReactNode;
-  triggerClassName?: string; triggerLabel?: string;
+  triggerClassName?: string; triggerLabel?: string; onOpen?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   return (
     <>
-      <button type="button" className={triggerClassName} aria-label={triggerLabel} title={triggerLabel} onClick={() => ref.current?.showModal()}>
+      <button type="button" className={triggerClassName} aria-label={triggerLabel} title={triggerLabel} onClick={() => { onOpen?.(); ref.current?.showModal(); }}>
         {trigger}
       </button>
       <dialog ref={ref} aria-labelledby={id} onClick={(e) => e.target === ref.current && ref.current?.close()}>

@@ -275,20 +275,20 @@ export function PdfViewer({ url, size, preview, canSavePreview }: { url: string;
         </div>
       </div>
       <div ref={setRoot} onScroll={onScroll} tabIndex={0} role="region" aria-label="Document pages"
-        className={cn("overflow-auto bg-[#e6e6e6] p-2 sm:p-3", full ? "min-h-0 flex-1" : "h-[75vh]")}>
+        className={cn("relative overflow-auto bg-[#e6e6e6] p-2 sm:p-3", full ? "min-h-0 flex-1" : "h-[75vh]")}>
         {failed
           ? <p className="py-16 text-center text-sm text-muted">This PDF could not be previewed. Download it to read it.</p>
           : <>
               {!drawn && (
-                // In the page as sent, so it appears before the viewer's code has even loaded.
-                <div className="skeleton mx-auto min-h-96 w-full max-w-[900px]">
+                // In the page as sent, so it appears before the viewer's code has even loaded. It lies over
+                // the sheets: were it above them, it would push the first out of view and it would never be drawn.
+                <div className="skeleton absolute inset-x-2 top-2 z-10 mx-auto min-h-96 max-w-[900px] sm:inset-x-3 sm:top-3">
                   {/* eslint-disable-next-line @next/next/no-img-element -- private, sized by the server already */}
                   <img src={preview} alt="" className="w-full" />
                 </div>
               )}
               {doc && width > 0 && root && (
-                // Laid out out of sight until the first page is drawn, so the picture stays put.
-                <div className={cn("space-y-3", !drawn && "invisible h-0 overflow-visible")}>
+                <div className="space-y-3">
                   {Array.from({ length: pages }, (_, i) => (
                     <Sheet key={i} doc={doc} number={i + 1} width={width} ratio={ratio} rotation={rotation} root={root} onDrawn={onDrawn.current} onFail={onFail.current} />
                   ))}

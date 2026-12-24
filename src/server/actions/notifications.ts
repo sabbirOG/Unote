@@ -23,3 +23,20 @@ export async function markNotificationRead(id: number) {
   await db.update(notifications).set({ read: true }).where(and(eq(notifications.userId, user.id), eq(notifications.id, id)));
   await publish(user.id, { type: "read-one", id });
 }
+
+export async function deleteNotification(id: number) {
+  const user = await getUser();
+  if (!user || !Number.isInteger(id)) return false;
+  await db.delete(notifications).where(and(eq(notifications.userId, user.id), eq(notifications.id, id)));
+  await publish(user.id, { type: "gone", what: { id } });
+  return true;
+}
+
+/** Clears what was on screen, and nothing that arrived after it. */
+export async function deleteAllNotifications(upTo: number) {
+  const user = await getUser();
+  if (!user || !Number.isInteger(upTo)) return false;
+  await db.delete(notifications).where(and(eq(notifications.userId, user.id), lte(notifications.id, upTo)));
+  await publish(user.id, { type: "gone", what: { upTo } });
+  return true;
+}
