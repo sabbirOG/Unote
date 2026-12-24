@@ -7,6 +7,7 @@ import { db, schema } from "@/db";
 import { REPORT_REASONS, type FormState } from "@/lib/constants";
 import { logUser } from "../activity";
 import { getUser } from "../auth";
+import { notify } from "../notify";
 import { allow, TOO_MANY } from "../rate-limit";
 import { parse } from "./shared";
 
@@ -94,6 +95,7 @@ export async function addComment(_: FormState, form: FormData): Promise<FormStat
   if (!(await allow(`comment:${user.id}`, 20, 600))) return { error: TOO_MANY };
   await db.insert(comments).values({ ...data, userId: user.id });
   await logUser(user.id, "comment.add", note.title);
+  if (note.ownerId !== user.id) await notify(note.ownerId, `${user.displayName} commented on “${note.title}”.`, `/notes/${note.slug}`);
   revalidatePath(`/notes/${note.slug}`);
   return { ok: "Comment posted." };
 }

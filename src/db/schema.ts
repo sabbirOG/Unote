@@ -233,3 +233,12 @@ export const userActivities = pgTable("user_activities", {
   detail: text("detail").notNull().default(""),
   createdAt: createdAt(),
 }, (t) => [index("user_activities_created_idx").on(t.createdAt), index("user_activities_user_idx").on(t.userId)]);
+
+export const notifications = pgTable("notifications", {
+  id: serial("id").primaryKey(),
+  userId: userId(),
+  message: text("message").notNull(),
+  link: text("link").notNull(),
+  read: boolean("read").notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [index("notifications_user_idx").on(t.userId, t.createdAt)]);

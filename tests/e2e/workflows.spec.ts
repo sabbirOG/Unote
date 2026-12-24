@@ -405,6 +405,24 @@ test("admin can download a backup and the nightly one runs once", async ({ brows
   expect(await (await request.get("/api/backup")).json()).toEqual({ ok: true, skipped: true });
 });
 
+test("an uploader is told about reviews and comments", async ({ browser }) => {
+  const page = await session(browser, student.email, student.next);
+  await page.goto("/");
+  await page.getByRole("link", { name: /Notifications, \d+ unread/ }).click();
+  await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
+  for (const news of ["was approved", "commented on", "was rejected: Please add the name of the course."]) {
+    await expect(page.getByRole("listitem").filter({ hasText: news }).first()).toBeVisible();
+  }
+  // Seen once, the count clears.
+  await expect(page.getByRole("link", { name: "Notifications", exact: true }).first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("link", { name: /unread/ })).toHaveCount(0);
+
+  const visitor = await session(browser);
+  await visitor.goto("/dashboard/notifications");
+  await expect(visitor).toHaveURL(/login/);
+});
+
 test("owner sees the rejection and can delete the resource", async ({ browser }) => {
   const page = await session(browser, student.email, student.next);
   await page.goto("/dashboard/uploads");

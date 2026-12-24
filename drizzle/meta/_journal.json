@@ -50,6 +50,13 @@
       "when": 1798062217033,
       "tag": "0006_freezing_siren",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798107124667,
+      "tag": "0007_happy_maginty",
+      "breakpoints": true
     }
   ]
 }

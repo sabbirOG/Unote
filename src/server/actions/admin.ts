@@ -7,6 +7,7 @@ import { db, schema } from "@/db";
 import { HARD_MAX_UPLOAD_MB, type FormState } from "@/lib/constants";
 import { slugify } from "@/lib/utils";
 import { getUser } from "../auth";
+import { notify } from "../notify";
 import { announce } from "../seo";
 import { storage } from "../storage";
 import { isUniqueViolation, parse } from "./shared";
@@ -48,6 +49,14 @@ export async function moderateNote(_: FormState, form: FormData): Promise<FormSt
     await db.update(notes).set({ featured: data.op === "feature" }).where(eq(notes.id, note.id));
   }
   await log(me.id, `resource.${data.op}`, note.title, data.reason);
+  const news = {
+    approve: note.status === "approved" ? null : [`Your upload “${note.title}” was approved.`, `/notes/${note.slug}`],
+    reject: [`Your upload “${note.title}” was rejected: ${data.reason}`, `/notes/${note.slug}`],
+    delete: [`Your upload “${note.title}” was removed by a moderator.`, "/dashboard/uploads"],
+    feature: null,
+    unfeature: null,
+  }[data.op];
+  if (news && note.ownerId !== me.id) await notify(note.ownerId, news[0], news[1]);
   revalidatePath("/", "layout");
   const done = { approve: "approved", reject: "rejected", feature: "featured", unfeature: "removed from featured", delete: "deleted" };
   return { ok: `Resource ${done[data.op]}.` };
@@ -92,6 +101,8 @@ export async function handleReport(_: FormState, form: FormData): Promise<FormSt
   if (data.op === "unpublish") {
     await db.update(notes).set({ status: "rejected", rejectionReason: "Removed after a community report.", featured: false })
       .where(eq(notes.id, report.noteId));
+    const [note] = await db.select({ ownerId: notes.ownerId, title: notes.title, slug: notes.slug }).from(notes).where(eq(notes.id, report.noteId));
+    if (note && note.ownerId !== me.id) await notify(note.ownerId, `Your upload “${note.title}” was removed after a community report.`, `/notes/${note.slug}`);
   }
   await log(me.id, `report.${data.op}`, `Report #${report.id}`);
   revalidatePath("/", "layout");

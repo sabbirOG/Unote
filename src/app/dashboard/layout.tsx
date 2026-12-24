@@ -8,6 +8,7 @@ const items = [
   { href: "/dashboard", label: "Overview" },
   { href: "/dashboard/uploads", label: "My uploads" },
   { href: "/dashboard/saved", label: "Saved" },
+  { href: "/dashboard/notifications", label: "Notifications" },
   { href: "/dashboard/downloads", label: "Downloads" },
   { href: "/dashboard/settings", label: "Settings" },
 ];

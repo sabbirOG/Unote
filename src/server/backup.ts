@@ -7,9 +7,9 @@ import { storage } from "./storage";
 export const BACKUP_TABLES = [
   "users", "universities", "departments", "university_departments", "subjects", "courses", "categories", "profiles",
   "notes", "likes", "bookmarks", "downloads", "reviews", "comments", "reports", "admin_activities", "user_activities",
-  "settings", "pads", "notebooks",
+  "settings", "pads", "notebooks", "notifications",
 ];
-const SERIAL = ["universities", "departments", "subjects", "courses", "categories", "downloads", "reviews", "comments", "reports", "admin_activities", "user_activities"];
+const SERIAL = ["universities", "departments", "subjects", "courses", "categories", "downloads", "reviews", "comments", "reports", "admin_activities", "user_activities", "notifications"];
 export const BACKUP_DAYS = 30;
 
 type Runner = Pick<typeof db, "execute">;

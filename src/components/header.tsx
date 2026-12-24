@@ -1,6 +1,7 @@
 import { Search } from "lucide-react";
 import Link from "next/link";
 import { getUser } from "@/server/auth";
+import { Bell } from "./bell";
 import { Logo } from "./logo";
 import { NavLinks, UserMenu } from "./nav";
 import { SideMenu } from "./side-menu";
@@ -24,7 +25,9 @@ export async function Header() {
         <Link href="/" aria-label="NotesforNotes home"><Logo /></Link>
         <NavLinks items={NAV} />
         <div className="ml-auto flex items-center gap-2">
-          <Link href="/notes" className="btn btn-ghost btn-sm" aria-label="Search the library"><Search className="size-4" /></Link>
+          {/* Signed in on a phone there is no room beside the bell; the menu has search. */}
+          <Link href="/notes" className={user ? "btn btn-ghost btn-sm hidden sm:inline-flex" : "btn btn-ghost btn-sm"} aria-label="Search the library"><Search className="size-4" /></Link>
+          {user && <Bell userId={user.id} />}
           {person ? <UserMenu user={person} /> : (
             <>
               <Link href="/login" className="btn btn-ghost btn-sm hidden sm:inline-flex">Log in</Link>
