@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
@@ -387,6 +388,21 @@ test("admin sees what members did, apart from the admin log", async ({ browser }
   const member = await session(browser, student.email, student.next);
   await member.goto("/admin/user-activity");
   await expect(member).not.toHaveURL(/user-activity/);
+});
+
+test("admin can download a backup and the nightly one runs once", async ({ browser, request }) => {
+  const page = await session(browser, "admin@unote.test");
+  await page.goto("/admin/settings");
+  await expect(page.getByRole("link", { name: "Download backup" })).toHaveAttribute("href", "/api/admin/backup");
+  const download = await page.request.get("/api/admin/backup");
+  expect(`${download.status()} ${download.headers()["content-disposition"]}`).toMatch(/^200 attachment; filename="notesfornotes-.*json.gz"$/);
+  const data = JSON.parse(gunzipSync(await download.body()).toString("utf8"));
+  expect(data.tables.users.length).toBeGreaterThan(1);
+  expect(data.tables.sessions).toBeUndefined();
+
+  expect((await request.get("/api/admin/backup")).status()).toBe(404);
+  expect(await (await request.get("/api/backup")).json()).toEqual({ ok: true });
+  expect(await (await request.get("/api/backup")).json()).toEqual({ ok: true, skipped: true });
 });
 
 test("owner sees the rejection and can delete the resource", async ({ browser }) => {

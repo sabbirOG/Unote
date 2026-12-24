@@ -99,3 +99,14 @@ The browser tests use a throwaway database in `.data/e2e`. To run them against a
 - A file uploaded but never published stays in storage. Add a lifecycle rule or periodic cleanup.
 - Unote pages are public to anyone who has or guesses the address.
 - The terms and privacy pages are starting drafts and need legal review.
+
+## Backups
+
+A copy of the database is written every night to `backups/<date>.json.gz` in the upload bucket and kept for 30 days. Administrators can also download one from Admin → Settings. Uploaded files are not included.
+
+To restore into an empty database, set `DATABASE_URL` to it, then:
+
+```
+npm run db:migrate
+npm run db:restore -- path/to/backup.json.gz
+```

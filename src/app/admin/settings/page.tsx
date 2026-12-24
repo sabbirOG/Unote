@@ -35,6 +35,11 @@ export default async function AdminSettings() {
         </div>
         <Submit>Save settings</Submit>
       </ActionForm>
+      <section className="card mt-6 space-y-3 p-5">
+        <h2 className="font-semibold">Backup</h2>
+        <p className="text-sm text-muted">A copy of the database is saved every night and kept for 30 days. Download one now to keep your own copy. It holds members&apos; emails, so keep it private. Uploaded files are not included.</p>
+        <a href="/api/admin/backup" download className="btn btn-secondary">Download backup</a>
+      </section>
     </>
   );
 }

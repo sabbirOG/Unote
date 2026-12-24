@@ -6,7 +6,8 @@ import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectComm
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { dataDir } from "@/db";
 
-const KEY = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.[a-z]{2,4}$/;
+// Uploads are <user>/<file>; daily database copies are backups/<date>.
+const KEY = /^([0-9a-f-]{36}\/[0-9a-f-]{36}\.[a-z]{2,4}|backups\/\d{4}-\d{2}-\d{2}\.json\.gz)$/;
 
 export interface Storage {
   /** Where the browser should PUT the file bytes. */
