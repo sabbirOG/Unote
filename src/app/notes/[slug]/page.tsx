@@ -135,7 +135,7 @@ export default async function NotePage({ params }: Props) {
             {mustSignIn ? (
               <div className="card p-10 text-center text-sm text-muted">Log in to preview this resource.</div>
             ) : note.fileExt === "pdf" ? (
-              <PdfViewer url={`${fileUrl}?preview=1`} size={note.fileSize} />
+              <PdfViewer url={`${fileUrl}?preview=1`} size={note.fileSize} preview={`/api/notes/${note.id}/preview`} canSavePreview={isOwner || user?.role === "admin"} />
             ) : text !== null ? (
               <pre className="card max-h-[75vh] overflow-auto p-5 font-mono text-sm leading-6 whitespace-pre-wrap">{text}</pre>
             ) : (

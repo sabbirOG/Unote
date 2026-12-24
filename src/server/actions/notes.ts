@@ -14,7 +14,7 @@ import { inspectFile } from "../files";
 import { allow, TOO_MANY } from "../rate-limit";
 import { announce } from "../seo";
 import { getSettings } from "../settings";
-import { storage } from "../storage";
+import { previewKey, storage } from "../storage";
 import { joinUniversity, universityExists } from "../universities";
 import { go, parse } from "./shared";
 
@@ -163,6 +163,7 @@ export async function deleteNote(_: FormState, form: FormData): Promise<FormStat
   if (!note || (note.ownerId !== user.id && user.role !== "admin")) return { error: "You cannot delete this resource." };
   await db.delete(notes).where(eq(notes.id, note.id));
   await storage().remove(note.fileKey).catch((err) => console.error("Could not remove file", err));
+  await storage().remove(previewKey(note.id)).catch((err) => console.error("Could not remove preview", err));
   await logUser(user.id, "resource.delete", note.title);
   revalidatePath("/", "layout");
   go("/dashboard/uploads", "deleted");

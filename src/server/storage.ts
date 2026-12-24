@@ -6,8 +6,10 @@ import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectComm
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { dataDir } from "@/db";
 
-// Uploads are <user>/<file>; daily database copies are backups/<date>.
-const KEY = /^([0-9a-f-]{36}\/[0-9a-f-]{36}\.[a-z]{2,4}|backups\/\d{4}-\d{2}-\d{2}\.json\.gz)$/;
+// Uploads are <user>/<file>; first-page pictures are previews/<note>; daily database copies are backups/<date>.
+const KEY = /^([0-9a-f-]{36}\/[0-9a-f-]{36}\.[a-z]{2,4}|previews\/[0-9a-f-]{36}\.jpg|backups\/\d{4}-\d{2}-\d{2}\.json\.gz)$/;
+
+export const previewKey = (noteId: string) => `previews/${noteId}.jpg`;
 
 export interface Storage {
   /** Where the browser should PUT the file bytes. */

@@ -7,12 +7,29 @@ import { cn } from "@/lib/utils";
 
 const CHUNK = 256 * 1024;
 
-export function PdfViewer({ url, size }: { url: string; size: number }) {
+/** Saves a small copy of the drawn first page, if there is none yet. Failing only means no picture. */
+async function savePreview(address: string, page: HTMLCanvasElement) {
+  if ((await fetch(address, { method: "HEAD", cache: "no-store" })).ok) return;
+  const scale = Math.min(1, 800 / page.width);
+  const small = document.createElement("canvas");
+  small.width = Math.round(page.width * scale);
+  small.height = Math.round(page.height * scale);
+  const context = small.getContext("2d")!;
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, small.width, small.height);
+  context.drawImage(page, 0, 0, small.width, small.height);
+  const image = await new Promise<Blob | null>((done) => small.toBlob(done, "image/jpeg", 0.7));
+  if (image) await fetch(address, { method: "PUT", body: image });
+}
+
+export function PdfViewer({ url, size, preview, canSavePreview }: { url: string; size: number; preview: string; canSavePreview: boolean }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [drawn, setDrawn] = useState(false);
+  const saved = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -111,6 +128,12 @@ export function PdfViewer({ url, size }: { url: string; size: number }) {
       el.style.height = `${Math.floor(viewport.height)}px`;
       task = p.render({ canvas: el, viewport, transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0] });
       await task.promise;
+      if (cancelled) return;
+      setDrawn(true);
+      if (canSavePreview && page === 1 && !saved.current) {
+        saved.current = true;
+        void savePreview(preview, el).catch(() => {});
+      }
     })().catch((err) => {
       if (err?.name !== "RenderingCancelledException" && !cancelled) setFailed(true);
     });
@@ -118,7 +141,7 @@ export function PdfViewer({ url, size }: { url: string; size: number }) {
       cancelled = true;
       task?.cancel();
     };
-  }, [doc, page, zoom, width, full]);
+  }, [doc, page, zoom, width, full, preview, canSavePreview]);
 
   return (
     <div ref={frame} className={cn("card overflow-hidden", full && "fixed inset-0 z-50 flex flex-col rounded-none")}>
@@ -139,8 +162,14 @@ export function PdfViewer({ url, size }: { url: string; size: number }) {
         {failed
           ? <p className="py-16 text-center text-sm text-muted">This PDF could not be previewed. Download it to read it.</p>
           : <>
-              {!doc && <div className="skeleton mx-auto aspect-[3/4] w-full max-w-lg" />}
-              <canvas ref={canvas} className="mx-auto bg-white shadow-md" />
+              {!drawn && (
+                // In the page as sent, so it appears before the viewer's code has even loaded.
+                <div className="skeleton mx-auto min-h-96 w-full max-w-[800px]">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- private, sized by the server already */}
+                  <img src={preview} alt="" className="w-full" />
+                </div>
+              )}
+              <canvas ref={canvas} className={cn("mx-auto bg-white shadow-md", !drawn && "hidden")} />
             </>}
       </div>
     </div>

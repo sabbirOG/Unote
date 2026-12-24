@@ -522,9 +522,24 @@ test("a long PDF opens in parts and fills the screen", async ({ browser }) => {
   await page.getByLabel("Category").selectOption({ index: 1 });
   await page.getByRole("checkbox").check();
   const part = page.waitForResponse((r) => r.url().includes("preview=1") && r.status() === 206);
+  const picture = page.waitForResponse((r) => r.url().endsWith("/preview") && r.request().method() === "PUT");
   await page.getByRole("button", { name: "Publish resource" }).click();
   expect((await part).headers()["content-range"]).toMatch(/^bytes \d+-\d+\/\d+$/);
   await expect(page.getByText("Page 1 of 6")).toBeVisible();
+
+  expect((await picture).status()).toBe(204);
+  const address = (await picture).url();
+
+  // With the file held back, the saved first page is already on screen for another reader.
+  const reader = await session(browser, "omar@unote.test");
+  await reader.route("**/file?preview=1*", () => {});
+  await reader.goto(page.url());
+  await expect.poll(() => reader.locator(`img[src$="/preview"]`).evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(300);
+  // Only the uploader or an admin can set it.
+  // Asked outside the page, so the refusal is not logged as a console error.
+  const refused = await reader.request.put(address, { headers: { Origin: new URL(address).origin }, data: Buffer.from([0xff, 0xd8, 0xff]) });
+  expect(refused.status()).toBe(403);
+  await reader.context().close();
 
   await page.getByRole("button", { name: "Full screen" }).click();
   const size = () => page.locator("canvas").evaluate((c) => ({ frame: c.parentElement!.parentElement!.getBoundingClientRect().height, window: window.innerHeight }));
@@ -538,6 +553,7 @@ test("a long PDF opens in parts and fills the screen", async ({ browser }) => {
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await page.getByRole("button", { name: "Delete permanently" }).click();
   await expect(page).toHaveURL(/dashboard/);
+  expect((await page.request.get(address)).status()).toBe(404);
 });
 
 test("a missing subject can be added while uploading", async ({ browser }) => {

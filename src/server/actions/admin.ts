@@ -11,7 +11,7 @@ import { getUser } from "../auth";
 import { notify } from "../notify";
 import { publish } from "../realtime";
 import { announce } from "../seo";
-import { storage } from "../storage";
+import { previewKey, storage } from "../storage";
 import { isUniqueViolation, parse } from "./shared";
 
 const { users, sessions, notes, reports, comments, adminActivities, settings, universities, departments, subjects, courses, categories, pads } = schema;
@@ -41,6 +41,7 @@ export async function moderateNote(_: FormState, form: FormData): Promise<FormSt
   if (data.op === "delete") {
     await db.delete(notes).where(eq(notes.id, note.id));
     await storage().remove(note.fileKey).catch((err) => console.error("Could not remove file", err));
+    await storage().remove(previewKey(note.id)).catch((err) => console.error("Could not remove preview", err));
   } else if (data.op === "approve") {
     await db.update(notes).set({ status: "approved", rejectionReason: "" }).where(eq(notes.id, note.id));
     announce(note);
