@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -27,25 +27,45 @@ const metadata = z.object({
   description: z.string().trim().min(20, "Describe the resource in at least 20 characters").max(3000),
   keywords: z.string().trim().max(200).default(""),
   courseCode: z.string().trim().toUpperCase().max(20).default(""),
-  subjectId: z.preprocess((v) => Number(v), z.number("Choose a subject").int().positive("Choose a subject")),
+  // "new" means the uploader is adding the subject named in newSubject.
+  subjectId: z.preprocess((v) => (v === "new" ? v : Number(v)), z.union([z.literal("new"), z.number().int().positive()], "Choose a subject")),
+  newSubject: z.string().trim().max(80).default("").transform((v) => v.replace(/\s+/g, " ")),
   categoryId: z.preprocess((v) => Number(v), z.number("Choose a category").int().positive("Choose a category")),
   departmentId: optionalId,
   universityId: optionalId,
   semester: z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().int().min(1).max(12).nullable()),
 });
 
-/** Fills in department and course link from the chosen subject and course code. */
+/** Fills in department and course link from the chosen subject and course code. A new subject is not made yet. */
 async function resolve<T extends z.infer<typeof metadata>>(data: T) {
-  const [subject] = await db.select().from(subjects).where(eq(subjects.id, data.subjectId));
-  if (!subject || (data.universityId && !(await universityExists(data.universityId)))) return null;
+  const [subject] = data.subjectId === "new"
+    // Someone may have added the same name already, perhaps in other capitals.
+    ? await db.select().from(subjects).where(sql`lower(${subjects.name}) = lower(${data.newSubject})`)
+    : await db.select().from(subjects).where(eq(subjects.id, data.subjectId));
+  if (!subject && (data.subjectId !== "new" || data.newSubject.length < 2)) return null;
+  if (data.universityId && !(await universityExists(data.universityId))) return null;
   let courseId: number | null = null;
   if (data.courseCode && data.universityId) {
     const [course] = await db.select({ id: courses.id }).from(courses)
       .where(and(eq(courses.code, data.courseCode), eq(courses.universityId, data.universityId)));
     courseId = course?.id ?? null;
   }
-  return { ...data, courseId, departmentId: data.departmentId ?? subject.departmentId };
+  return { ...data, subjectId: subject?.id ?? null, courseId, departmentId: data.departmentId ?? subject?.departmentId ?? null };
 }
+
+/** Adds the uploader's subject, once everything else about the upload is accepted. Null when they have added too many. */
+async function addSubject(userId: string, name: string, departmentId: number | null) {
+  if (!(await allow(`subject:${userId}`, 10, 86_400))) return null;
+  // Names in other scripts have no letters for an address, so they get a random one.
+  const slug = slugify(name) || `subject-${randomId(6)}`;
+  const [made] = await db.insert(subjects).values({ name, slug, departmentId }).onConflictDoNothing().returning({ id: subjects.id });
+  if (made) return made.id;
+  const [taken] = await db.select().from(subjects).where(eq(subjects.slug, slug));
+  if (taken && taken.name.toLowerCase() === name.toLowerCase()) return taken.id;
+  const [other] = await db.insert(subjects).values({ name, slug: `${slug}-${randomId(4)}`, departmentId }).returning({ id: subjects.id });
+  return other.id;
+}
+const TOO_MANY_SUBJECTS = "You have added many subjects today. Choose one from the list.";
 
 export async function createNote(_: FormState, form: FormData): Promise<FormState> {
   const user = await getUser();
@@ -75,7 +95,12 @@ export async function createNote(_: FormState, form: FormData): Promise<FormStat
     return { error: bytes ? "The file content does not match its type, or the file is damaged." : "The file is too large." };
   }
 
-  const { rights: _rights, fileName, ...rest } = values;
+  const subjectId = values.subjectId ?? await addSubject(user.id, values.newSubject, values.departmentId);
+  if (!subjectId) {
+    await storage().remove(data.fileKey);
+    return { error: TOO_MANY_SUBJECTS };
+  }
+  const { rights: _rights, fileName, newSubject: _newSubject, ...rest } = values;
   // Store exactly the bytes that were inspected under a key no upload URL was ever issued for,
   // so the file cannot be swapped after validation or review.
   const fileKey = `${user.id}/${randomUUID()}.${ext}`;
@@ -85,6 +110,7 @@ export async function createNote(_: FormState, form: FormData): Promise<FormStat
   const slug = `${slugify(data.title) || "resource"}-${randomId(6)}`;
   await db.insert(notes).values({
     ...rest,
+    subjectId,
     slug,
     ownerId: user.id,
     fileName: fileName.replace(/[\\/\r\n"]/g, "_"),
@@ -119,8 +145,10 @@ export async function updateNote(_: FormState, form: FormData): Promise<FormStat
   if (user.role !== "admin") {
     status = (await getSettings()).autoApprove && note.status !== "rejected" ? note.status : "pending";
   }
-  const { id, ...rest } = values;
-  await db.update(notes).set({ ...rest, status, rejectionReason: "", updatedAt: new Date() }).where(eq(notes.id, id));
+  const subjectId = values.subjectId ?? await addSubject(user.id, values.newSubject, values.departmentId);
+  if (!subjectId) return { error: TOO_MANY_SUBJECTS };
+  const { id, newSubject: _newSubject, ...rest } = values;
+  await db.update(notes).set({ ...rest, subjectId, status, rejectionReason: "", updatedAt: new Date() }).where(eq(notes.id, id));
   await logUser(user.id, "resource.edit", rest.title);
   revalidatePath("/", "layout");
   go(`/notes/${note.slug}`, status === "pending" ? "resubmitted" : "saved");

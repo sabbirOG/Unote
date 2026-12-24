@@ -124,7 +124,8 @@ test("upload is validated, held for review, and private until approved", async (
   const fill = async () => {
     await page.getByLabel("Title").fill(TITLE);
     await page.getByLabel("Description").fill("A short revision sheet on breadth first and depth first search.");
-    await page.getByLabel("Subject").selectOption({ label: "Data Structures" });
+    await page.getByRole("combobox", { name: "Subject" }).fill("Data Structures");
+  await page.getByRole("option", { name: "Data Structures", exact: true }).click();
     await page.getByLabel("Category").selectOption({ label: "Summary" });
     await expect(page.getByText("United International University")).toBeVisible(); // filed under the student's own university
     await page.getByLabel("Course code").fill("cse 2217");
@@ -492,6 +493,34 @@ test("owner sees the rejection and can delete the resource", async ({ browser })
   expect((await page.goto(noteUrl))!.status()).toBe(404);
 });
 
+test("a missing subject can be added while uploading", async ({ browser }) => {
+  const page = await session(browser, student.email, student.next);
+  await page.goto("/upload");
+  await expect(page.getByLabel("Description")).toHaveCSS("resize", "none");
+  const subject = page.getByRole("combobox", { name: "Subject" });
+  await subject.fill("calc");
+  await expect(page.getByRole("option", { name: "Calculus", exact: true })).toBeVisible();
+  await subject.fill("Marine   Ecology");
+  await page.getByRole("option", { name: "Add “Marine Ecology” as a new subject" }).click();
+  await expect(page.getByText("It is added when you publish.")).toBeVisible();
+
+  await page.locator('input[type="file"][accept*=".pdf"]').setInputFiles({ name: "reef.txt", mimeType: "text/plain", buffer: Buffer.from("Coral reefs and tides.") });
+  await expect(page.getByText("Uploaded")).toBeVisible();
+  await page.getByLabel("Title").fill("Reef ecology revision");
+  await page.getByLabel("Description").fill("Short notes on coral reefs, tides and food webs.");
+  await page.getByLabel("Category").selectOption({ index: 1 });
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Publish resource" }).click();
+  await expect(page).toHaveURL(/\/notes\/reef-ecology/);
+  await expect(page.getByText("Marine Ecology").first()).toBeVisible();
+
+  // It is now in the list for the next person, and not offered twice.
+  await page.goto("/upload");
+  await page.getByRole("combobox", { name: "Subject" }).fill("marine ecology");
+  await expect(page.getByRole("listbox", { name: "Subjects" }).getByRole("option")).toHaveCount(1);
+  await expect(page.getByRole("option", { name: "Marine Ecology", exact: true })).toBeVisible();
+});
+
 test("Unote saves and syncs between two visitors", async ({ browser }) => {
   const a = await session(browser);
   await a.goto("/unote");
@@ -723,7 +752,8 @@ test("photos taken on a phone become a PDF resource", async ({ browser }) => {
 
   await page.getByLabel("Title").fill("Photographed statistics notes");
   await page.getByLabel("Description").fill("Two photographed pages of handwritten statistics notes.");
-  await page.getByLabel("Subject").selectOption({ label: "Calculus" });
+  await page.getByRole("combobox", { name: "Subject" }).fill("Calculus");
+  await page.getByRole("option", { name: "Calculus", exact: true }).click();
   await page.getByLabel("Category").selectOption({ label: "Lecture notes" });
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Publish resource" }).click();

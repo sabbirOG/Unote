@@ -8,6 +8,7 @@ import { cn, formatBytes, plural } from "@/lib/utils";
 import { createNote, updateNote } from "@/server/actions/notes";
 import type { Taxonomy } from "@/server/queries";
 import { ActionForm, Field, FieldError, Submit } from "./form";
+import { SubjectField } from "./subject-field";
 import { UniversityField } from "./university-field";
 
 export type NoteDefaults = {
@@ -201,8 +202,8 @@ export function NoteForm({ taxonomy, maxMb, note, university }: { taxonomy: Taxo
 
       <div className="card grid gap-4 p-5 sm:grid-cols-2">
         <Field className="sm:col-span-2" label="Title" name="title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={140} required placeholder="Binary trees and heaps — lecture summary" />
-        <Field className="sm:col-span-2" as="textarea" label="Description" name="description" rows={4} maxLength={3000} required defaultValue={note?.description} hint="What does it cover, and who is it useful for?" />
-        <Field as="select" label="Subject" name="subjectId" required defaultValue={note?.subjectId ?? ""}>{options(taxonomy.subjects, "Choose a subject")}</Field>
+        <Field className="sm:col-span-2" as="textarea" label="Description" name="description" rows={4} style={{ resize: "none" }} maxLength={3000} required defaultValue={note?.description} hint="What does it cover, and who is it useful for?" />
+        <SubjectField subjects={taxonomy.subjects} defaultValue={note?.subjectId} />
         <Field as="select" label="Category" name="categoryId" required defaultValue={note?.categoryId ?? ""}>{options(taxonomy.categories, "Choose a category")}</Field>
         {university
           ? <div><p className="label">University</p><p className="rounded-xl bg-brand-soft px-3.5 py-2.5 text-[0.9375rem]">{university}</p></div>
