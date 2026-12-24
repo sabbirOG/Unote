@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import { expect, test, type Browser, type Page } from "@playwright/test";
@@ -331,6 +332,15 @@ test("notifications arrive live, once, in every tab, and survive a dropped conne
   await expect(news(second)).toHaveCount(before + 1);
   await expect(bell(second)).toHaveAccessibleName("Notifications");
 
+  // Someone else reading the note sees comments and deletions without reloading.
+  const reader = await session(browser, "omar@unote.test");
+  await reader.goto(noteUrl);
+  await reader.getByLabel("Add a comment").fill("Half typed");
+  await reader.waitForTimeout(1500);
+  await comment("Live on the page");
+  await expect(reader.getByText("Live on the page")).toBeVisible();
+  await expect(reader.getByLabel("Add a comment")).toHaveValue("Half typed");
+
   // Sent while the connection is down: picked up on reconnect.
   await second.close();
   await owner.context().setOffline(true);
@@ -491,6 +501,43 @@ test("owner sees the rejection and can delete the resource", async ({ browser })
   await page.getByRole("button", { name: "Delete permanently" }).click();
   await expect(page.getByText("You have not uploaded anything")).toBeVisible();
   expect((await page.goto(noteUrl))!.status()).toBe(404);
+});
+
+test("a long PDF opens in parts and fills the screen", async ({ browser }) => {
+  const page = await session(browser, "admin@unote.test");
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < 6; i++) {
+    const sheet = doc.addPage([400, 560]);
+    // Bytes that do not compress, so the file is big enough to be fetched in parts.
+    await doc.attach(randomBytes(400_000), `filler-${i}.bin`);
+    sheet.drawText(`Page ${i + 1}`, { x: 40, y: 500 });
+  }
+  await page.goto("/upload");
+  await page.locator('input[type="file"][accept*=".pdf"]').setInputFiles({ name: "long.pdf", mimeType: "application/pdf", buffer: Buffer.from(await doc.save()) });
+  await expect(page.getByText("Uploaded")).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel("Title").fill("A very long scanned handout");
+  await page.getByLabel("Description").fill("Six heavy pages used to check the viewer.");
+  await page.getByRole("combobox", { name: "Subject" }).fill("Calculus");
+  await page.getByRole("option", { name: "Calculus", exact: true }).click();
+  await page.getByLabel("Category").selectOption({ index: 1 });
+  await page.getByRole("checkbox").check();
+  const part = page.waitForResponse((r) => r.url().includes("preview=1") && r.status() === 206);
+  await page.getByRole("button", { name: "Publish resource" }).click();
+  expect((await part).headers()["content-range"]).toMatch(/^bytes \d+-\d+\/\d+$/);
+  await expect(page.getByText("Page 1 of 6")).toBeVisible();
+
+  await page.getByRole("button", { name: "Full screen" }).click();
+  const size = () => page.locator("canvas").evaluate((c) => ({ frame: c.parentElement!.parentElement!.getBoundingClientRect().height, window: window.innerHeight }));
+  await expect.poll(async () => { const s = await size(); return Math.abs(s.frame - s.window); }).toBeLessThan(2);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByText("Page 2 of 6")).toBeVisible();
+  await page.getByRole("button", { name: "Exit full screen" }).click();
+  await expect(page.getByRole("button", { name: "Full screen" })).toBeVisible();
+
+  // Keep the later counts as they were.
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Delete permanently" }).click();
+  await expect(page).toHaveURL(/dashboard/);
 });
 
 test("a missing subject can be added while uploading", async ({ browser }) => {

@@ -7,6 +7,7 @@ import { after } from "next/server";
 import { ConfirmAction } from "@/components/confirm";
 import { ActionForm, Field, FieldError, Submit } from "@/components/form";
 import { NoteGrid } from "@/components/note-card";
+import { LiveThread } from "@/components/live-thread";
 import { PdfViewer } from "@/components/pdf-viewer";
 import { RatingInput } from "@/components/rating-input";
 import { Reactions, ShareButton } from "@/components/reactions";
@@ -134,7 +135,7 @@ export default async function NotePage({ params }: Props) {
             {mustSignIn ? (
               <div className="card p-10 text-center text-sm text-muted">Log in to preview this resource.</div>
             ) : note.fileExt === "pdf" ? (
-              <PdfViewer url={`${fileUrl}?preview=1`} />
+              <PdfViewer url={`${fileUrl}?preview=1`} size={note.fileSize} />
             ) : text !== null ? (
               <pre className="card max-h-[75vh] overflow-auto p-5 font-mono text-sm leading-6 whitespace-pre-wrap">{text}</pre>
             ) : (
@@ -190,6 +191,7 @@ export default async function NotePage({ params }: Props) {
               </section>
 
               <section aria-labelledby="comments">
+                <LiveThread noteId={note.id} />
                 <h2 id="comments" className="text-xl font-semibold">Discussion ({commentList.length})</h2>
                 {user ? (
                   <ActionForm action={addComment} className="mt-3 space-y-2" resetOnSuccess>

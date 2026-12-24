@@ -1,10 +1,13 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { useEffect, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 
-export function PdfViewer({ url }: { url: string }) {
+const CHUNK = 256 * 1024;
+
+export function PdfViewer({ url, size }: { url: string; size: number }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1);
@@ -12,6 +15,35 @@ export function PdfViewer({ url }: { url: string }) {
   const [failed, setFailed] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  const pages = doc?.numPages ?? 0;
+
+  function toggleFull() {
+    // Phones without the fullscreen API still get the viewer covering the whole window.
+    if (!full) void frame.current?.requestFullscreen?.().catch(() => {});
+    else if (document.fullscreenElement) void document.exitFullscreen();
+    setFull(!full);
+  }
+
+  useEffect(() => {
+    if (!full) return;
+    const onChange = () => !document.fullscreenElement && setFull(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFull(false);
+      else if (e.key === "ArrowRight") setPage((p) => Math.min(pages || 1, p + 1));
+      else if (e.key === "ArrowLeft") setPage((p) => Math.max(1, p - 1));
+    };
+    const overflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    document.addEventListener("fullscreenchange", onChange);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.documentElement.style.overflow = overflow;
+      document.removeEventListener("fullscreenchange", onChange);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [full, pages]);
 
   useEffect(() => {
     let cancelled = false;
@@ -20,7 +52,25 @@ export function PdfViewer({ url }: { url: string }) {
       // The legacy build polyfills APIs that browsers only a few releases old still lack.
       const pdfjs = (await import("pdfjs-dist/legacy/build/pdf.mjs")) as typeof import("pdfjs-dist");
       pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url).toString();
-      const task = pdfjs.getDocument({ url });
+      // Fetches only the parts the page on screen needs, so a long scan opens without downloading it all.
+      // The size is passed in because the server's streamed reply does not always state it.
+      let source: Parameters<typeof pdfjs.getDocument>[0] = { url };
+      if (size > 2 * CHUNK) {
+        const parts = new pdfjs.PDFDataRangeTransport(size, null);
+        parts.requestDataRange = async (begin, end) => {
+          try {
+            const res = await fetch(url, { headers: { Range: `bytes=${begin}-${end - 1}` } });
+            if (res.status !== 206) throw new Error(`status ${res.status}`);
+            parts.onDataRange(begin, new Uint8Array(await res.arrayBuffer()));
+          } catch (err) {
+            if (cancelled) return;
+            console.error(`PDF preview failed: ${(err as Error).message}`);
+            setFailed(true);
+          }
+        };
+        source = { range: parts, rangeChunkSize: CHUNK, disableAutoFetch: true, disableStream: true };
+      }
+      const task = pdfjs.getDocument(source);
       destroy = () => task.destroy();
       const loaded = await task.promise;
       if (!cancelled) setDoc(loaded);
@@ -33,7 +83,7 @@ export function PdfViewer({ url }: { url: string }) {
       cancelled = true;
       void destroy?.();
     };
-  }, [url]);
+  }, [url, size]);
 
   useEffect(() => {
     const el = box.current;
@@ -51,7 +101,7 @@ export function PdfViewer({ url }: { url: string }) {
       const p = await doc.getPage(page);
       if (cancelled || !canvas.current) return;
       const base = p.getViewport({ scale: 1 });
-      const scale = (Math.min(width, 800) / base.width) * zoom;
+      const scale = (Math.min(width, full ? 1200 : 800) / base.width) * zoom;
       const viewport = p.getViewport({ scale });
       const ratio = window.devicePixelRatio || 1;
       const el = canvas.current;
@@ -68,11 +118,10 @@ export function PdfViewer({ url }: { url: string }) {
       cancelled = true;
       task?.cancel();
     };
-  }, [doc, page, zoom, width]);
+  }, [doc, page, zoom, width, full]);
 
-  const pages = doc?.numPages ?? 0;
   return (
-    <div className="card overflow-hidden">
+    <div ref={frame} className={cn("card overflow-hidden", full && "fixed inset-0 z-50 flex flex-col rounded-none")}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
         <div className="flex items-center gap-1">
           <button className="btn btn-ghost btn-sm" onClick={() => setPage((p) => p - 1)} disabled={page <= 1} aria-label="Previous page"><ChevronLeft className="size-4" /></button>
@@ -83,9 +132,10 @@ export function PdfViewer({ url }: { url: string }) {
           <button className="btn btn-ghost btn-sm" onClick={() => setZoom((z) => z - 0.25)} disabled={zoom <= 0.5} aria-label="Zoom out"><ZoomOut className="size-4" /></button>
           <span className="w-12 text-center text-sm tabular-nums">{Math.round(zoom * 100)}%</span>
           <button className="btn btn-ghost btn-sm" onClick={() => setZoom((z) => z + 0.25)} disabled={zoom >= 2.5} aria-label="Zoom in"><ZoomIn className="size-4" /></button>
+          <button className="btn btn-ghost btn-sm" onClick={toggleFull} aria-label={full ? "Exit full screen" : "Full screen"}>{full ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}</button>
         </div>
       </div>
-      <div ref={box} className="max-h-[75vh] overflow-auto bg-sunken p-2 sm:p-4">
+      <div ref={box} className={cn("overflow-auto bg-sunken p-2 sm:p-4", full ? "min-h-0 flex-1" : "max-h-[75vh]")}>
         {failed
           ? <p className="py-16 text-center text-sm text-muted">This PDF could not be previewed. Download it to read it.</p>
           : <>

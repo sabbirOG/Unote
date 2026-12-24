@@ -1,11 +1,12 @@
 /**
- * Live delivery for notifications. Each member has one Durable Object that holds their open
+ * Live delivery. Each member, and each note being read, has one Durable Object that holds the open
  * connections; it sleeps between messages, so waiting costs nothing. It stores no data: the
  * database stays the record, and browsers reread it whenever they reconnect.
  */
 import { DurableObject } from "cloudflare:workers";
 
-const MAX_SOCKETS = 30;
+// A note's discussion can have many readers at once.
+const MAX_SOCKETS = 500;
 const USER = /^[0-9a-f-]{36}$/;
 const encoder = new TextEncoder();
 

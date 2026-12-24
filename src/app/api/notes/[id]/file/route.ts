@@ -11,6 +11,15 @@ import { storage } from "@/server/storage";
 
 const { notes, downloads } = schema;
 
+/** A single "bytes=a-b" range inside the file; anything else gets the whole file. */
+function partOf(header: string | null, size: number) {
+  const match = /^bytes=(\d+)-(\d*)$/.exec(header ?? "");
+  if (!match) return null;
+  const start = Number(match[1]);
+  const end = Math.min(match[2] ? Number(match[2]) : size - 1, size - 1);
+  return start <= end ? { start, end } : null;
+}
+
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) return new NextResponse("Not found", { status: 404 });
@@ -27,9 +36,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!user && (settings.requireLoginToDownload || (settings.downloadNeedsAccount && !preview))) {
     return NextResponse.redirect(new URL(`/login?next=/notes/${note.slug}`, request.url));
   }
-  const ip = await clientIp();
-  if (!(await allow(`file:${user?.id ?? ip}`, 240, 600))) return new NextResponse("Too many requests", { status: 429 });
-  if ((await storage().size(note.fileKey)) === null) return new NextResponse("File is missing", { status: 410 });
+  // The viewer asks for the parts of a long file it is showing, which takes many small requests.
+  const range = preview ? partOf(request.headers.get("range"), note.fileSize) : null;
+  const who = user?.id ?? (await clientIp());
+  if (!(await allow(range ? `part:${who}` : `file:${who}`, range ? 3000 : 240, 600))) return new NextResponse("Too many requests", { status: 429 });
+  if (!range && (await storage().size(note.fileKey)) === null) return new NextResponse("File is missing", { status: 410 });
 
   if (download && note.status === "approved") {
     await db.insert(downloads).values({ noteId: note.id, userId: user?.id ?? null });
@@ -39,10 +50,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   const ascii = note.fileName.replace(/[^\x20-\x7e]/g, "_");
   const inlineSafe = ["pdf", "txt", "md"].includes(note.fileExt);
-  return new NextResponse(await storage().stream(note.fileKey), {
+  return new NextResponse(await storage().stream(note.fileKey, range ?? undefined), {
+    status: range ? 206 : 200,
     headers: {
       "Content-Type": (!preview && FILE_TYPES[note.fileExt]?.mime) || "application/octet-stream",
-      "Content-Length": String(note.fileSize),
+      "Content-Length": String(range ? range.end - range.start + 1 : note.fileSize),
+      ...(preview && { "Accept-Ranges": "bytes" }),
+      ...(range && { "Content-Range": `bytes ${range.start}-${range.end}/${note.fileSize}` }),
       ...(!preview && {
         "Content-Disposition": `${download || !inlineSafe ? "attachment" : "inline"}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(note.fileName)}`,
       }),

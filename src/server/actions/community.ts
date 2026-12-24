@@ -1,18 +1,22 @@
 "use server";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { REPORT_REASONS, type FormState } from "@/lib/constants";
 import { logUser } from "../activity";
 import { getUser } from "../auth";
 import { notify } from "../notify";
+import { publish } from "../realtime";
 import { allow, TOO_MANY } from "../rate-limit";
 import { parse } from "./shared";
 
 const { notes, likes, bookmarks, reviews, comments, reports } = schema;
 const SIGN_IN: FormState = { error: "Sign in to do that." };
+/** Tells everyone reading the note that its discussion changed. */
+const changed = (noteId: string) => after(() => publish(noteId, { type: "thread" }));
 
 async function approvedNote(id: string) {
   if (!z.uuid().safeParse(id).success) return null;
@@ -66,6 +70,7 @@ export async function saveReview(_: FormState, form: FormData): Promise<FormStat
     set: { rating: data.rating, body: data.body, createdAt: new Date() },
   });
   await refreshRating(note.id);
+  changed(note.id);
   await logUser(user.id, "review.save", note.title);
   revalidatePath(`/notes/${note.slug}`);
   return { ok: "Your review is saved." };
@@ -78,6 +83,7 @@ export async function deleteReview(_: FormState, form: FormData): Promise<FormSt
   if (!review || (review.userId !== user.id && user.role !== "admin")) return { error: "You cannot remove that review." };
   await db.delete(reviews).where(eq(reviews.id, review.id));
   await refreshRating(review.noteId);
+  changed(review.noteId);
   revalidatePath("/notes", "layout");
   return { ok: "Review removed." };
 }
@@ -95,6 +101,11 @@ export async function addComment(_: FormState, form: FormData): Promise<FormStat
   if (!(await allow(`comment:${user.id}`, 20, 600))) return { error: TOO_MANY };
   await db.insert(comments).values({ ...data, userId: user.id });
   await logUser(user.id, "comment.add", note.title);
+  changed(note.id);
+  // The uploader hears of every comment; others who joined the discussion hear of replies.
+  const joined = await db.selectDistinct({ id: comments.userId }).from(comments)
+    .where(and(eq(comments.noteId, note.id), ne(comments.userId, user.id), ne(comments.userId, note.ownerId))).limit(30);
+  for (const other of joined) await notify(other.id, `${user.displayName} also commented on “${note.title}”.`, `/notes/${note.slug}`);
   if (note.ownerId !== user.id) await notify(note.ownerId, `${user.displayName} commented on “${note.title}”.`, `/notes/${note.slug}`);
   revalidatePath(`/notes/${note.slug}`);
   return { ok: "Comment posted." };
@@ -106,6 +117,7 @@ export async function deleteComment(_: FormState, form: FormData): Promise<FormS
   const [comment] = await db.select().from(comments).where(eq(comments.id, Number(form.get("id")) || 0));
   if (!comment || (comment.userId !== user.id && user.role !== "admin")) return { error: "You cannot remove that comment." };
   await db.delete(comments).where(eq(comments.id, comment.id));
+  changed(comment.noteId);
   revalidatePath("/notes", "layout");
   return { ok: "Comment removed." };
 }

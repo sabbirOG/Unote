@@ -7,24 +7,24 @@ const config = () => {
   return url && secret ? { url, secret } : null;
 };
 
-/** The address a member's browser listens on, good for one minute. Null when live delivery is off. */
-export function liveAddress(userId: string) {
+/** The address a browser listens on for a member or a note, good for one minute. Null when live delivery is off. */
+export function liveAddress(channel: string) {
   const live = config();
   if (!live) return null;
-  const value = `${userId}.${Date.now() + 60_000}`;
+  const value = `${channel}.${Date.now() + 60_000}`;
   const signature = createHmac("sha256", live.secret).update(value).digest("hex");
   return `${live.url.replace(/^http/, "ws")}/connect?ticket=${value}.${signature}`;
 }
 
-/** Pushes to every open tab of one member. The database already has it, so a failure only delays it. */
-export async function publish(userId: string, message: LiveMessage) {
+/** Pushes to every tab listening for a member or a note. The database already has it, so a failure only delays it. */
+export async function publish(channel: string, message: LiveMessage) {
   const live = config();
   if (!live) return;
   try {
     const res = await fetch(`${live.url}/publish`, {
       method: "POST",
       headers: { Authorization: `Bearer ${live.secret}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ user: userId, message }),
+      body: JSON.stringify({ user: channel, message }),
       signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) console.error("[live] publish refused", res.status);

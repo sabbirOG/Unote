@@ -2,12 +2,14 @@
 
 import { eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { HARD_MAX_UPLOAD_MB, type FormState } from "@/lib/constants";
 import { slugify } from "@/lib/utils";
 import { getUser } from "../auth";
 import { notify } from "../notify";
+import { publish } from "../realtime";
 import { announce } from "../seo";
 import { storage } from "../storage";
 import { isUniqueViolation, parse } from "./shared";
@@ -98,6 +100,7 @@ export async function handleReport(_: FormState, form: FormData): Promise<FormSt
     .where(eq(reports.id, report.id));
   // Removing a comment cascades to its reports, so the status update happens first.
   if (data.op === "remove-comment" && report.commentId) await db.delete(comments).where(eq(comments.id, report.commentId));
+  if (data.op === "remove-comment") after(() => publish(report.noteId, { type: "thread" }));
   if (data.op === "unpublish") {
     await db.update(notes).set({ status: "rejected", rejectionReason: "Removed after a community report.", featured: false })
       .where(eq(notes.id, report.noteId));

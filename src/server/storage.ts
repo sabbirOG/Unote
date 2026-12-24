@@ -15,7 +15,8 @@ export interface Storage {
   put(key: string, data: Buffer, contentType: string): Promise<void>;
   size(key: string): Promise<number | null>;
   read(key: string): Promise<Buffer>;
-  stream(key: string): Promise<ReadableStream>;
+  /** The whole file, or bytes `start` to `end` inclusive. */
+  stream(key: string, range?: { start: number; end: number }): Promise<ReadableStream>;
   remove(key: string): Promise<void>;
 }
 
@@ -42,8 +43,8 @@ const local: Storage = {
     return stat(localPath(key)).then((s) => s.size, () => null);
   },
   read: (key) => readFile(localPath(key)),
-  async stream(key) {
-    return Readable.toWeb(createReadStream(localPath(key))) as ReadableStream;
+  async stream(key, range) {
+    return Readable.toWeb(createReadStream(localPath(key), range)) as ReadableStream;
   },
   async remove(key) {
     await rm(localPath(key), { force: true });
@@ -62,7 +63,7 @@ function s3(): Storage {
       secretAccessKey: process.env.S3_SECRET_ACCESS_KEY!,
     },
   });
-  const get = async (Key: string) => (await client.send(new GetObjectCommand({ Bucket, Key }))).Body!;
+  const get = async (Key: string, Range?: string) => (await client.send(new GetObjectCommand({ Bucket, Key, Range }))).Body!;
   return {
     async uploadUrl(Key, ContentType) {
       assertKey(Key);
@@ -80,9 +81,9 @@ function s3(): Storage {
       assertKey(Key);
       return Buffer.from(await (await get(Key)).transformToByteArray());
     },
-    async stream(Key) {
+    async stream(Key, range) {
       assertKey(Key);
-      return (await get(Key)).transformToWebStream();
+      return (await get(Key, range && `bytes=${range.start}-${range.end}`)).transformToWebStream();
     },
     async remove(Key) {
       assertKey(Key);
