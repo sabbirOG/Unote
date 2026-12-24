@@ -8,13 +8,15 @@ export function proxy(request: NextRequest) {
   const storage = process.env.STORAGE_DRIVER === "s3"
     ? process.env.S3_ENDPOINT ? new URL(process.env.S3_ENDPOINT).origin : "https://*.amazonaws.com"
     : "";
+  // Live notifications use a websocket to their own host.
+  const live = process.env.REALTIME_URL ? new URL(process.env.REALTIME_URL).origin.replace(/^http/, "ws") : "";
   const csp = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    `connect-src 'self' https://challenges.cloudflare.com ${storage}${dev ? " ws:" : ""}`,
+    `connect-src 'self' https://challenges.cloudflare.com ${storage} ${live}${dev ? " ws:" : ""}`,
     "worker-src 'self' blob:",
     "frame-src 'self' https://challenges.cloudflare.com",
     "object-src 'none'",

@@ -1,8 +1,6 @@
 import { and, desc, eq, lt } from "drizzle-orm";
-import { Bell } from "lucide-react";
-import { EmptyState, PageHeader } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
 import { db, schema } from "@/db";
-import { formatDate } from "@/lib/utils";
 import { requireUser } from "@/server/auth";
 import { NotificationList } from "./list";
 
@@ -17,11 +15,7 @@ export default async function Notifications() {
     <>
       <PageHeader title="Notifications" description="Reviews of your uploads and comments on them." />
       <div className="mt-6">
-        {list.length ? (
-          <NotificationList key={list[0].id} items={list.map(({ id, message, link, read, createdAt }) => ({ id, message, link, read, date: formatDate(createdAt) }))} />
-        ) : (
-          <EmptyState icon={<Bell className="size-5" />} title="Nothing yet">You will hear here when an upload is reviewed or someone comments on it.</EmptyState>
-        )}
+        <NotificationList initial={list.map(({ id, message, link, read, createdAt }) => ({ id, message, link, read, createdAt: createdAt.toISOString() }))} />
       </div>
     </>
   );

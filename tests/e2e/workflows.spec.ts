@@ -15,7 +15,7 @@ const problems: string[] = [];
 function watch(page: Page) {
   page.on("pageerror", (e) => problems.push(`pageerror ${page.url()}: ${e.message}`));
   page.on("console", (m) => {
-    if ((m.type() === "error" || m.type() === "warning") && !/status of (401|404|409|413|415)/.test(m.text())) {
+    if ((m.type() === "error" || m.type() === "warning") && !/status of (401|404|409|413|415)|ERR_INTERNET_DISCONNECTED/.test(m.text())) {
       problems.push(`${m.type()} ${page.url()}: ${m.text()}`);
     }
   });
@@ -292,6 +292,50 @@ test("readers can preview, download, like, save, review, comment and report", as
   await expect(page.getByRole("link", { name: TITLE, exact: true })).toBeVisible();
   await page.goto("/dashboard/downloads");
   await expect(page.getByRole("link", { name: TITLE, exact: true })).toBeVisible();
+});
+
+test("notifications arrive live, once, in every tab, and survive a dropped connection", async ({ browser }) => {
+  const owner = await session(browser, student.email, student.next);
+  const bell = (page: typeof owner) => page.getByRole("banner").getByRole("link", { name: /^Notifications/ });
+  const news = (page: typeof owner) => page.getByRole("listitem").filter({ hasText: "commented on" });
+  // Start with everything read, then wait on an ordinary page.
+  await owner.goto("/dashboard/notifications");
+  await expect(bell(owner)).toHaveAccessibleName("Notifications");
+  await owner.goto("/");
+  await owner.waitForTimeout(1500);
+
+  const admin = await session(browser, "admin@unote.test");
+  await admin.goto(noteUrl);
+  const comment = async (text: string) => {
+    await admin.getByLabel("Add a comment").fill(text);
+    await admin.getByRole("button", { name: "Post comment" }).click();
+    await expect(admin.getByText(text)).toBeVisible();
+  };
+
+  const sent = Date.now();
+  await comment("Live check one");
+  await expect(bell(owner)).toHaveAccessibleName("Notifications, 1 unread");
+  console.log(`[live] delivered in ${Date.now() - sent} ms including posting the comment`);
+
+  // Opening the list in another tab reads it, which clears the first tab too.
+  const second = await owner.context().newPage();
+  await second.goto("/dashboard/notifications");
+  await expect(news(second).first()).toBeVisible();
+  await expect(bell(owner)).toHaveAccessibleName("Notifications");
+
+  // An open list gains new entries by itself, each exactly once.
+  const before = await news(second).count();
+  await second.waitForTimeout(1500);
+  await comment("Live check two");
+  await expect(news(second)).toHaveCount(before + 1);
+  await expect(bell(second)).toHaveAccessibleName("Notifications");
+
+  // Sent while the connection is down: picked up on reconnect.
+  await second.close();
+  await owner.context().setOffline(true);
+  await comment("Live check three");
+  await owner.context().setOffline(false);
+  await expect(bell(owner)).toHaveAccessibleName("Notifications, 1 unread", { timeout: 40_000 });
 });
 
 test("owner edits, profile updates, and others cannot edit", async ({ browser }) => {

@@ -110,3 +110,14 @@ To restore into an empty database, set `DATABASE_URL` to it, then:
 npm run db:migrate
 npm run db:restore -- path/to/backup.json.gz
 ```
+
+## Live notifications
+
+`realtime/` is a small Cloudflare Worker (free plan) that pushes notifications to open tabs. The database stays the record: tabs reread it when they reconnect. Without it the bell updates when a tab is returned to.
+
+```
+npx wrangler deploy -c realtime/wrangler.jsonc
+npx wrangler secret put REALTIME_SECRET -c realtime/wrangler.jsonc
+```
+
+Then set `REALTIME_URL` (the Worker address) and the same `REALTIME_SECRET` on the site, and redeploy.
