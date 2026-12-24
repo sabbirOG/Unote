@@ -1,47 +1,44 @@
 "use client";
 
-import { Bookmark, Heart, Share2 } from "lucide-react";
+import { Bookmark, Share2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useOptimistic, useTransition } from "react";
-import { toggleReaction } from "@/server/actions/community";
+import { toggleBookmark } from "@/server/actions/community";
 import { cn } from "@/lib/utils";
 import { toast } from "./toaster";
+import { Votes, type Tally } from "./votes";
 
-function Toggle({ kind, noteId, active, count, signedIn, slug }: {
-  kind: "like" | "bookmark"; noteId: string; active: boolean; count?: number; signedIn: boolean; slug: string;
-}) {
-  const [state, setState] = useOptimistic({ active, count: count ?? 0 });
+function SaveToggle({ noteId, active, signedIn, slug }: { noteId: string; active: boolean; signedIn: boolean; slug: string }) {
+  const [saved, setSaved] = useOptimistic(active);
   const [pending, start] = useTransition();
   const router = useRouter();
-  const Icon = kind === "like" ? Heart : Bookmark;
   return (
     <button
-      className={cn("btn btn-secondary", state.active && "border-brand/40 bg-brand-soft text-brand")}
-      aria-pressed={state.active}
+      className={cn("btn btn-secondary", saved && "border-brand/40 bg-brand-soft text-brand")}
+      aria-pressed={saved}
       disabled={pending}
       onClick={() => {
         if (!signedIn) return router.push(`/login?next=/notes/${slug}`);
         start(async () => {
-          const on = !state.active;
-          setState({ active: on, count: state.count + (on ? 1 : -1) });
-          const res = await toggleReaction(kind, noteId, on);
+          const on = !saved;
+          setSaved(on);
+          const res = await toggleBookmark(noteId, on);
           if (res.error) toast(res.error, "error");
-          else if (kind === "bookmark") toast(on ? "Saved to your library." : "Removed from saved.");
+          else toast(on ? "Saved to your library." : "Removed from saved.");
         });
       }}
     >
-      <Icon className={cn("size-4", state.active && "fill-current")} />
-      {kind === "like" ? <>Appreciate <span className="tabular-nums">{state.count}</span></> : state.active ? "Saved" : "Save"}
+      <Bookmark className={cn("size-4", saved && "fill-current")} />
+      {saved ? "Saved" : "Save"}
     </button>
   );
 }
 
-export function Reactions(props: { noteId: string; slug: string; liked: boolean; saved: boolean; likeCount: number; signedIn: boolean }) {
-  const { noteId, slug, signedIn } = props;
+export function Reactions({ noteId, slug, saved, votes, signedIn }: { noteId: string; slug: string; saved: boolean; votes: Tally; signedIn: boolean }) {
   return (
     <div className="flex flex-wrap gap-2">
-      <Toggle kind="like" noteId={noteId} slug={slug} signedIn={signedIn} active={props.liked} count={props.likeCount} />
-      <Toggle kind="bookmark" noteId={noteId} slug={slug} signedIn={signedIn} active={props.saved} />
+      <Votes target="note" id={noteId} tally={votes} slug={slug} signedIn={signedIn} large />
+      <SaveToggle noteId={noteId} slug={slug} signedIn={signedIn} active={saved} />
       <ShareButton />
     </div>
   );

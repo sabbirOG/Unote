@@ -55,7 +55,7 @@ export default async function ProfilePage({ params }: Props) {
           {person.bio && <p className="mt-2 max-w-xl text-muted">{person.bio}</p>}
         </div>
         <dl className="flex gap-8 text-center">
-          {([["Resources", totals.resources], ["Downloads", totals.downloads], ["Appreciations", totals.likes]] as const).map(([l, v]) => (
+          {([["Resources", totals.resources], ["Downloads", totals.downloads], ["Upvotes", totals.likes]] as const).map(([l, v]) => (
             <div key={l} className="flex flex-col-reverse"><dt className="text-xs text-muted">{l}</dt><dd className="font-display text-2xl font-semibold">{formatCount(v)}</dd></div>
           ))}
         </dl>

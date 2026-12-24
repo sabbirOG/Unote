@@ -1,6 +1,7 @@
 import { and, desc, eq, lt } from "drizzle-orm";
 import { PageHeader } from "@/components/ui";
 import { db, schema } from "@/db";
+import { toNotice } from "@/lib/notifications";
 import { requireUser } from "@/server/auth";
 import { NotificationList } from "./list";
 
@@ -13,9 +14,9 @@ export default async function Notifications() {
     .orderBy(desc(notifications.createdAt), desc(notifications.id)).limit(50);
   return (
     <>
-      <PageHeader title="Notifications" description="Reviews of your uploads and comments on them." />
+      <PageHeader title="Notifications" description="Comments, replies, upvotes and reviews of your uploads." />
       <div className="mt-6">
-        <NotificationList initial={list.map(({ id, message, link, read, createdAt }) => ({ id, message, link, read, createdAt: createdAt.toISOString() }))} />
+        <NotificationList initial={list.map(toNotice)} />
       </div>
     </>
   );

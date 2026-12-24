@@ -15,3 +15,11 @@ export async function markNotificationsRead(upTo: number) {
     .where(and(eq(notifications.userId, user.id), eq(notifications.read, false), lte(notifications.id, upTo)));
   await publish(user.id, { type: "read", upTo });
 }
+
+/** Marks the one that was opened. */
+export async function markNotificationRead(id: number) {
+  const user = await getUser();
+  if (!user || !Number.isInteger(id)) return;
+  await db.update(notifications).set({ read: true }).where(and(eq(notifications.userId, user.id), eq(notifications.id, id)));
+  await publish(user.id, { type: "read-one", id });
+}

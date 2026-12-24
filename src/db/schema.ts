@@ -1,5 +1,5 @@
 import { relations, sql, type SQL } from "drizzle-orm";
-import {
+import { type AnyPgColumn,
   boolean, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey,
   serial, text, timestamp, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
@@ -113,6 +113,7 @@ export const notes = pgTable("notes", {
   viewCount: integer("view_count").notNull().default(0),
   downloadCount: integer("download_count").notNull().default(0),
   likeCount: integer("like_count").notNull().default(0),
+  downCount: integer("down_count").notNull().default(0),
   ratingSum: integer("rating_sum").notNull().default(0),
   ratingCount: integer("rating_count").notNull().default(0),
   createdAt: createdAt(),
@@ -134,7 +135,8 @@ export const notes = pgTable("notes", {
 const userId = () => uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" });
 const noteId = () => uuid("note_id").notNull().references(() => notes.id, { onDelete: "cascade" });
 
-export const likes = pgTable("likes", { userId: userId(), noteId: noteId(), createdAt: createdAt() },
+// A member's vote on a note: 1 up, -1 down.
+export const likes = pgTable("likes", { userId: userId(), noteId: noteId(), value: integer("value").notNull().default(1), createdAt: createdAt() },
   (t) => [primaryKey({ columns: [t.userId, t.noteId] }), index("likes_note_idx").on(t.noteId)]);
 
 export const bookmarks = pgTable("bookmarks", { userId: userId(), noteId: noteId(), createdAt: createdAt() },
@@ -164,9 +166,18 @@ export const comments = pgTable("comments", {
   id: serial("id").primaryKey(),
   userId: userId(),
   noteId: noteId(),
+  // The comment this one answers. Replies are one level deep and go when it goes.
+  parentId: integer("parent_id").references((): AnyPgColumn => comments.id, { onDelete: "cascade" }),
   body: text("body").notNull(),
   createdAt: createdAt(),
+  editedAt: timestamp("edited_at", { withTimezone: true }),
 }, (t) => [index("comments_note_idx").on(t.noteId, t.createdAt)]);
+
+export const commentVotes = pgTable("comment_votes", {
+  userId: userId(),
+  commentId: integer("comment_id").notNull().references(() => comments.id, { onDelete: "cascade" }),
+  value: integer("value").notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.commentId] }), index("comment_votes_comment_idx").on(t.commentId)]);
 
 export const reports = pgTable("reports", {
   id: serial("id").primaryKey(),
@@ -239,6 +250,9 @@ export const notifications = pgTable("notifications", {
   userId: userId(),
   message: text("message").notNull(),
   link: text("link").notNull(),
+  // Chooses the icon; actor is who did it, when someone did.
+  kind: text("kind").notNull().default("info"),
+  actor: text("actor").notNull().default(""),
   read: boolean("read").notNull().default(false),
   createdAt: createdAt(),
 }, (t) => [index("notifications_user_idx").on(t.userId, t.createdAt)]);

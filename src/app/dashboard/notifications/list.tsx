@@ -1,11 +1,10 @@
 "use client";
 
 import { Bell } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useState } from "react";
+import { NoticeRow } from "@/components/notice-row";
 import { EmptyState } from "@/components/ui";
 import { NOTICE_EVENT, READ_EVENT, SYNC_EVENT, type Notice } from "@/lib/notifications";
-import { cn, formatDate } from "@/lib/utils";
 import { markNotificationsRead } from "@/server/actions/notifications";
 
 /** Adds new arrivals; ones already shown keep their highlight while they are being read. */
@@ -44,17 +43,12 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
   }, [items]);
 
   if (!items.length) {
-    return <EmptyState icon={<Bell className="size-5" />} title="Nothing yet">You will hear here when an upload is reviewed or someone comments on it.</EmptyState>;
+    return <EmptyState icon={<Bell className="size-5" />} title="Nothing yet">You will hear here when someone comments on, replies to or upvotes your work, or an upload is reviewed.</EmptyState>;
   }
   return (
     <ul className="card divide-y divide-line overflow-hidden">
       {items.map((i) => (
-        <li key={i.id} className={cn(!i.read && "bg-brand-soft")}>
-          <Link href={i.link} className="flex flex-wrap justify-between gap-2 px-4 py-3 text-sm hover:bg-sunken">
-            <span className={cn("min-w-0 break-words", !i.read && "font-semibold")}>{i.message}</span>
-            <span className="text-muted">{formatDate(i.createdAt)}</span>
-          </Link>
-        </li>
+        <li key={i.id}><NoticeRow notice={i} /></li>
       ))}
     </ul>
   );

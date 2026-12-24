@@ -60,7 +60,7 @@ const sections: PolicySection[] = [
       <li>threaten, harass or bully anyone, or promote hatred against a group;</li>
       <li>share sexual content, or anything that harms or exploits children;</li>
       <li>upload viruses or files made to damage or spy on a device;</li>
-      <li>send spam, advertise, or raise ratings, likes or downloads artificially;</li>
+      <li>send spam, advertise, or raise ratings, votes or downloads artificially;</li>
       <li>collect members’ personal information;</li>
       <li>copy large parts of the site with automated tools without our written permission; or</li>
       <li>get around security, limits, moderation or a suspension, or overload the site.</li>

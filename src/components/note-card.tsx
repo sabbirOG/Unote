@@ -1,4 +1,4 @@
-import { Download, Heart, Star } from "lucide-react";
+import { Download, ArrowBigUp, Star } from "lucide-react";
 import Link from "next/link";
 import { FILE_TYPES } from "@/lib/constants";
 import { cn, formatCount } from "@/lib/utils";
@@ -37,7 +37,7 @@ export function NoteCard({ note, showStatus }: { note: NoteCardData; showStatus?
             {rating ? rating.toFixed(1) : "New"}
           </span>
           <span className="inline-flex items-center gap-1" title="Downloads"><Download className="size-3.5" aria-hidden />{formatCount(note.downloadCount)}<span className="sr-only"> downloads</span></span>
-          <span className="inline-flex items-center gap-1" title="Appreciations"><Heart className="size-3.5" aria-hidden />{formatCount(note.likeCount)}<span className="sr-only"> likes</span></span>
+          <span className="inline-flex items-center gap-1" title="Upvotes"><ArrowBigUp className="size-3.5" aria-hidden />{formatCount(note.likeCount)}<span className="sr-only"> upvotes</span></span>
           <span className="ml-auto">{FILE_TYPES[note.fileExt]?.label}</span>
         </div>
       </div>

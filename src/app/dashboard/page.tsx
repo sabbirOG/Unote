@@ -34,7 +34,7 @@ export default async function Overview() {
     ["My uploads", mine.total, "/dashboard/uploads"],
     ["Awaiting review", mine.pending, "/dashboard/uploads"],
     ["Downloads of my work", mine.downloads, null],
-    ["Appreciations", mine.likes, null],
+    ["Upvotes", mine.likes, null],
     ["Saved", saved.n, "/dashboard/saved"],
     ["My downloads", got.n, "/dashboard/downloads"],
   ] as const;

@@ -23,7 +23,7 @@ export default async function MyUploads() {
               <li key={n.id} className="flex flex-wrap items-center gap-3 p-4">
                 <div className="min-w-0 flex-1 basis-60">
                   <Link href={`/notes/${n.slug}`} className="font-semibold hover:text-brand">{n.title}</Link>
-                  <p className="text-sm text-muted">{formatDate(n.createdAt)} · {plural(n.downloadCount, "download")} · {plural(n.likeCount, "like")}</p>
+                  <p className="text-sm text-muted">{formatDate(n.createdAt)} · {plural(n.downloadCount, "download")} · {plural(n.likeCount, "upvote")}</p>
                   {n.status === "rejected" && <p className="mt-1 text-sm text-danger">Reason: {n.rejectionReason}</p>}
                 </div>
                 <StatusBadge status={n.status} />

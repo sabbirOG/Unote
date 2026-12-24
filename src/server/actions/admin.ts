@@ -59,7 +59,7 @@ export async function moderateNote(_: FormState, form: FormData): Promise<FormSt
     feature: null,
     unfeature: null,
   }[data.op];
-  if (news && note.ownerId !== me.id) await notify(note.ownerId, news[0], news[1]);
+  if (news && note.ownerId !== me.id) await notify(note.ownerId, news[0], news[1], { kind: data.op === "approve" ? "approved" : "rejected" });
   revalidatePath("/", "layout");
   const done = { approve: "approved", reject: "rejected", feature: "featured", unfeature: "removed from featured", delete: "deleted" };
   return { ok: `Resource ${done[data.op]}.` };

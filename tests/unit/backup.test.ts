@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { getTableName, is, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import { migrate } from "drizzle-orm/pglite/migrator";
@@ -49,4 +50,11 @@ it("restores what was backed up", async () => {
   const [next] = await db.insert(schema.subjects).values({ name: "Physics", slug: "physics" }).returning();
   expect(next.id).toBeGreaterThan(subject.id);
   await expect(restoreBackup(backup)).rejects.toThrow("already has accounts");
+
+  // A copy made before a column existed still loads, with that column's default.
+  const old = JSON.parse(gunzipSync(backup).toString("utf8"));
+  for (const note of old.tables.notes) delete note.down_count;
+  await emptyDatabase();
+  await restoreBackup(gzipSync(JSON.stringify(old)));
+  expect((await db.select().from(schema.notes))[0].downCount).toBe(0);
 }, 60_000);

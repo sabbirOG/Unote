@@ -1,6 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db, schema } from "@/db";
+import { toNotice } from "@/lib/notifications";
 import { getUser } from "@/server/auth";
 
 const { notifications } = schema;
@@ -15,7 +16,7 @@ export async function GET() {
       .where(and(eq(notifications.userId, user.id), eq(notifications.read, false))).orderBy(desc(notifications.id)).limit(100),
   ]);
   return NextResponse.json({
-    items: items.map(({ id, message, link, read, createdAt }) => ({ id, message, link, read, createdAt: createdAt.toISOString() })),
+    items: items.map(toNotice),
     unread: unread.map((n) => n.id),
   }, { headers: { "Cache-Control": "private, no-store" } });
 }

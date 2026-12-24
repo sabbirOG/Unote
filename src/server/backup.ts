@@ -6,7 +6,7 @@ import { storage } from "./storage";
 /** Every table worth keeping, parents before children. Sessions, reset links and rate limits are left out. */
 export const BACKUP_TABLES = [
   "users", "universities", "departments", "university_departments", "subjects", "courses", "categories", "profiles",
-  "notes", "likes", "bookmarks", "downloads", "reviews", "comments", "reports", "admin_activities", "user_activities",
+  "notes", "likes", "bookmarks", "downloads", "reviews", "comments", "comment_votes", "reports", "admin_activities", "user_activities",
   "settings", "pads", "notebooks", "notifications",
 ];
 const SERIAL = ["universities", "departments", "subjects", "courses", "categories", "downloads", "reviews", "comments", "reports", "admin_activities", "user_activities", "notifications"];
@@ -57,7 +57,9 @@ export async function restoreBackup(file: Buffer) {
       // Generated columns (the search index) are rebuilt by the database.
       const columns = await rows<{ column_name: string }>(tx, sql`select column_name from information_schema.columns
         where table_schema = 'public' and table_name = ${name} and is_generated = 'NEVER' order by ordinal_position`);
-      const list = sql.join(columns.map((c) => sql.identifier(c.column_name)), sql`, `);
+      // A column added since the backup was made is left to its default.
+      const known = columns.filter((c) => c.column_name in (data[0] as object));
+      const list = sql.join(known.map((c) => sql.identifier(c.column_name)), sql`, `);
       const table = sql.identifier(name);
       await tx.execute(sql`insert into ${table} (${list})
         select ${list} from json_populate_recordset(null::${table}, ${JSON.stringify(data)}::text::json)`);

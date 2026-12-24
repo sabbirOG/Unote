@@ -30,3 +30,17 @@ export function safeNext(value: unknown, fallback = "/dashboard") {
 }
 
 export const appUrl = () => (process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000")).replace(/\/$/, "");
+
+/** How long after posting a comment its writer may still change it. */
+export const EDIT_DAYS = 3;
+export const canStillEdit = (createdAt: Date, now = Date.now()) => now - createdAt.getTime() < EDIT_DAYS * 86_400_000;
+
+/** "Just now", "5m", "3h", "2d", then the date. */
+export function timeAgo(iso: string, now = Date.now()) {
+  const minutes = Math.floor((now - new Date(iso).getTime()) / 60_000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
+  if (minutes < 10_080) return `${Math.floor(minutes / 1440)}d`;
+  return formatDate(iso);
+}

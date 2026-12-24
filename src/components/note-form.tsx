@@ -3,6 +3,7 @@
 import { Camera, CheckCircle2, FileUp, ImagePlus, Loader2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ACCEPT, FILE_TYPES, SEMESTERS, type FormState } from "@/lib/constants";
+import { SHRINK_LIMIT, shrinkPdf } from "@/lib/compress-pdf";
 import { MAX_PHOTOS, photosToPdf } from "@/lib/photos";
 import { cn, formatBytes, plural } from "@/lib/utils";
 import { createNote, updateNote } from "@/server/actions/notes";
@@ -19,8 +20,9 @@ export type NoteDefaults = {
 
 type Upload =
   | { phase: "idle"; error?: string }
+  | { phase: "shrinking"; name: string; size: number; progress: number }
   | { phase: "uploading"; name: string; size: number; progress: number }
-  | { phase: "done"; name: string; size: number; key: string };
+  | { phase: "done"; name: string; size: number; key: string; was?: number };
 
 const isPhoto = (file: File) => file.type.startsWith("image/");
 
@@ -67,6 +69,8 @@ function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: strin
   const input = useRef<HTMLInputElement>(null);
   const [photos, setPhotos] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  // Removing the file also stops a shrink that is under way.
+  const attempt = useRef(0);
 
   /** Photos are collected first; anything else uploads straight away. */
   function pick(files: File[]) {
@@ -93,6 +97,7 @@ function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: strin
   }
 
   function reset(error?: string) {
+    attempt.current++;
     request.current?.abort();
     request.current = null;
     if (input.current) input.current.value = "";
@@ -103,7 +108,21 @@ function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: strin
     const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
     if (!(ext in FILE_TYPES)) return reset(`Unsupported file type. Use ${Object.keys(FILE_TYPES).join(", ")}.`);
     if (!file.size) return reset("That file is empty.");
-    if (file.size > maxMb * 1024 * 1024) return reset(`Files can be at most ${maxMb} MB.`);
+    const limit = maxMb * 1024 * 1024;
+    let was: number | undefined;
+    if (file.size > limit) {
+      // Too big to send as it is. PDFs, scans above all, can usually be made to fit.
+      if (ext !== "pdf" || file.size > SHRINK_LIMIT) return reset(`Files can be at most ${maxMb} MB.${ext === "pdf" ? "" : " Save it as a PDF and it can be shrunk for you."}`);
+      const mine = ++attempt.current;
+      const { name, size } = file;
+      setUpload({ phase: "shrinking", name, size, progress: 0 });
+      const small = await shrinkPdf(file, limit, (progress) => mine === attempt.current && setUpload({ phase: "shrinking", name, size, progress }), () => mine !== attempt.current)
+        .catch(() => null);
+      if (mine !== attempt.current) return;
+      if (!small) return reset(`This PDF could not be shrunk below ${maxMb} MB. Split it into parts and upload each.`);
+      was = size;
+      file = small;
+    }
 
     setUpload({ phase: "uploading", name: file.name, size: file.size, progress: 0 });
     try {
@@ -120,7 +139,7 @@ function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: strin
         setUpload({ phase: "uploading", name: file.name, size: file.size, progress: Math.round((e.loaded / e.total) * 100) });
       xhr.onload = () => {
         if (xhr.status >= 300) return reset("The upload failed. Try again.");
-        setUpload({ phase: "done", name: file.name, size: file.size, key: target.key });
+        setUpload({ phase: "done", name: file.name, size: file.size, key: target.key, was });
         if (suggestTitle) onPicked(file.name);
       };
       xhr.onerror = () => reset("The upload failed. Check your connection and try again.");
@@ -149,7 +168,7 @@ function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: strin
       >
         <FileUp className="size-8 text-brand" aria-hidden />
         <span className="mt-3 font-semibold">Drop a file or photos, or tap to choose</span>
-        <span className="mt-1 text-sm text-muted">{Object.keys(FILE_TYPES).map((e) => e.toUpperCase()).join(", ")}, JPG, PNG · up to {maxMb} MB</span>
+        <span className="mt-1 text-sm text-muted">{Object.keys(FILE_TYPES).map((e) => e.toUpperCase()).join(", ")}, JPG, PNG · up to {maxMb} MB, bigger PDFs are shrunk for you</span>
         <input ref={input} type="file" accept={`${ACCEPT},image/*`} multiple className="sr-only" onChange={(e) => pick([...(e.target.files ?? [])])} />
       </label>
       {/* Opens the camera directly on phones and tablets. */}
@@ -167,7 +186,8 @@ function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: strin
           {upload.phase === "done" ? <CheckCircle2 className="size-6 text-success" /> : <Loader2 className="size-6 animate-spin text-brand" />}
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">{upload.name}</p>
-            <p className="text-xs text-muted" role="status">{formatBytes(upload.size)} · {upload.phase === "done" ? "Uploaded" : `Uploading ${upload.progress}%`}</p>
+            <p className="text-xs text-muted" role="status">{formatBytes(upload.size)} · {upload.phase === "done" ? "Uploaded" : upload.phase === "shrinking" ? `Shrinking to fit ${upload.progress}%` : `Uploading ${upload.progress}%`}
+              {upload.phase === "done" && upload.was && ` · shrunk from ${formatBytes(upload.was)}; check the pages are readable`}</p>
             {upload.phase === "uploading" && (
               <div className="mt-2 h-1.5 overflow-hidden rounded bg-sunken" role="progressbar" aria-valuenow={upload.progress} aria-valuemin={0} aria-valuemax={100} aria-label="Upload progress">
                 <div className="h-full bg-marker transition-[width]" style={{ width: `${upload.progress}%` }} />

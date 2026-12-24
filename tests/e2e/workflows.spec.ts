@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { demoPassword } from "../../scripts/seed-data";
 
@@ -22,16 +22,24 @@ function watch(page: Page) {
   });
 }
 
+/** Sign-ins kept for reuse, since the site limits how often one account may log in. */
+const signedIn = new Map<string, Awaited<ReturnType<BrowserContext["storageState"]>>>();
+
 async function session(browser: Browser, email?: string, password = demoPassword) {
-  const context = await browser.newContext();
+  const key = `${email} ${password}`;
+  const context = await browser.newContext({ storageState: signedIn.get(key) });
   const page = await context.newPage();
   watch(page);
-  if (email) {
+  if (!email) return page;
+  // A session ended by an earlier test (a logout, say) lands on the login page.
+  await page.goto(signedIn.has(key) ? "/dashboard" : "/login");
+  if (new URL(page.url()).pathname === "/login") {
     await page.goto("/login");
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Log in" }).click();
     await page.waitForURL(/dashboard/);
+    signedIn.set(key, await context.storageState());
   }
   return page;
 }
@@ -267,8 +275,8 @@ test("readers can preview, download, like, save, review, comment and report", as
   expect(file.headers()["content-disposition"]).toContain('attachment; filename="graphs.pdf"');
   expect((await file.body()).subarray(0, 5).toString()).toBe("%PDF-");
 
-  await page.getByRole("button", { name: /Appreciate/ }).click();
-  await expect(page.getByRole("button", { name: /Appreciate 1/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: /^Upvote/ }).first().click();
+  await expect(page.getByRole("button", { name: "Upvote, 1" }).first()).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved to your library.")).toBeVisible();
 
@@ -289,7 +297,7 @@ test("readers can preview, download, like, save, review, comment and report", as
   await expect(page.getByText("A moderator will review your report.").first()).toBeVisible();
 
   await page.reload();
-  await expect(page.getByRole("button", { name: /Appreciate 1/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Upvote, 1" }).first()).toHaveAttribute("aria-pressed", "true");
   await page.goto("/dashboard/saved");
   await expect(page.getByRole("link", { name: TITLE, exact: true })).toBeVisible();
   await page.goto("/dashboard/downloads");
@@ -340,6 +348,32 @@ test("notifications arrive live, once, in every tab, and survive a dropped conne
   await comment("Live on the page");
   await expect(reader.getByText("Live on the page")).toBeVisible();
   await expect(reader.getByLabel("Add a comment")).toHaveValue("Half typed");
+
+  // A reply sits under its comment, appears live, and notifies the person answered.
+  await reader.getByRole("button", { name: /^Reply to / }).first().click();
+  await reader.getByRole("textbox", { name: /^Reply to / }).fill("Answering in the thread");
+  await reader.getByRole("button", { name: "Post reply" }).click();
+  await expect(reader.getByRole("button", { name: "Post reply" })).toHaveCount(0);
+  await expect(reader.getByRole("list", { name: /^Replies to / }).getByText("Answering in the thread")).toBeVisible();
+
+  // Writers may correct their own words, which shows as edited to everyone.
+  const answer = reader.getByRole("list", { name: /^Replies to / }).first().locator(":scope > li").filter({ hasText: "Answering in the thread" });
+  await answer.getByRole("button", { name: "Edit" }).click();
+  await reader.getByRole("textbox", { name: "Edit your comment" }).fill("Answered and corrected");
+  await reader.getByRole("button", { name: "Save changes" }).click();
+  await expect(reader.getByText("Answered and corrected")).toBeVisible();
+  await expect(reader.getByRole("list", { name: /^Replies to / }).getByText("edited")).toBeVisible();
+
+  await reader.getByRole("list", { name: /^Replies to / }).first().scrollIntoViewIfNeeded();
+  await reader.screenshot({ path: "test-results/shots/comments.png" });
+
+  // Votes on a comment count once, can be changed, and an upvote is announced.
+  const theirs = reader.getByRole("group", { name: "Votes on this comment" }).last();
+  await theirs.getByRole("button", { name: /^Upvote/ }).click();
+  await expect(theirs.getByRole("button", { name: "Upvote, 1" })).toHaveAttribute("aria-pressed", "true");
+  await theirs.getByRole("button", { name: /^Downvote/ }).click();
+  await expect(theirs.getByRole("button", { name: "Downvote, 1" })).toHaveAttribute("aria-pressed", "true");
+  await expect(theirs.getByRole("button", { name: "Upvote, 0" })).toBeVisible();
 
   // Sent while the connection is down: picked up on reconnect.
   await second.close();
@@ -465,10 +499,18 @@ test("an uploader is told about reviews and comments", async ({ browser }) => {
   await page.goto("/");
   await page.getByRole("link", { name: /Notifications, \d+ unread/ }).click();
   await expect(page.getByRole("heading", { name: "Notifications" })).toBeVisible();
-  for (const news of ["was approved", "commented on", "was rejected: Please add the name of the course."]) {
+  for (const news of ["was approved", "upvoted your upload", "commented on", "was rejected: Please add the name of the course."]) {
     await expect(page.getByRole("listitem").filter({ hasText: news }).first()).toBeVisible();
   }
-  // Seen once, the count clears.
+  const panel = page.getByRole("dialog", { name: "Notifications" });
+  await page.screenshot({ path: "test-results/shots/bell_panel.png" });
+  await page.setViewportSize({ width: 375, height: 720 });
+  await page.screenshot({ path: "test-results/shots/bell_panel_phone.png" });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await panel.getByRole("button", { name: "Mark all as read" }).click();
+  // Escape puts the panel away; marked as read, the count stays clear after a reload.
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Notifications", exact: true }).first()).toBeVisible();
   await page.reload();
   await expect(page.getByRole("link", { name: /unread/ })).toHaveCount(0);
@@ -542,10 +584,27 @@ test("a long PDF opens in parts and fills the screen", async ({ browser }) => {
   await reader.context().close();
 
   await page.getByRole("button", { name: "Full screen" }).click();
-  const size = () => page.locator("canvas").evaluate((c) => ({ frame: c.parentElement!.parentElement!.getBoundingClientRect().height, window: window.innerHeight }));
+  const size = () => page.getByRole("toolbar", { name: "PDF tools" }).evaluate((t) => ({ frame: t.parentElement!.getBoundingClientRect().height, window: window.innerHeight }));
   await expect.poll(async () => { const s = await size(); return Math.abs(s.frame - s.window); }).toBeLessThan(2);
   await page.keyboard.press("ArrowRight");
   await expect(page.getByText("Page 2 of 6")).toBeVisible();
+  // Pages scroll as one column, can be jumped to, zoomed, fitted and turned.
+  await page.screenshot({ path: "test-results/shots/viewer_full.png" });
+  await page.getByRole("textbox", { name: "Page number" }).fill("6");
+  await page.getByRole("textbox", { name: "Page number" }).press("Enter");
+  await expect(page.getByText("Page 6 of 6")).toBeVisible();
+  await expect(page.locator(`[data-page="6"]`)).toBeInViewport();
+  await page.getByRole("region", { name: "Document pages" }).evaluate((box) => (box.scrollTop = 0));
+  await expect(page.getByText("Page 1 of 6")).toBeVisible();
+  const sheet = () => page.locator(`[data-page="1"]`).evaluate((s) => [s.clientWidth, s.clientHeight]);
+  const [wide] = await sheet();
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect.poll(async () => (await sheet())[0]).toBeGreaterThan(wide);
+  await page.getByRole("button", { name: "Fit to page" }).click();
+  await expect.poll(async () => (await sheet())[1]).toBeLessThan(await page.evaluate(() => window.innerHeight));
+  await page.getByRole("button", { name: "Rotate" }).click();
+  await expect.poll(async () => { const [w, h] = await sheet(); return w > h; }).toBe(true);
+  await expect(page.locator(`[data-page="1"] canvas`)).toHaveJSProperty("width", await page.locator(`[data-page="1"]`).evaluate((s) => Math.floor(s.clientWidth * devicePixelRatio)));
   await page.getByRole("button", { name: "Exit full screen" }).click();
   await expect(page.getByRole("button", { name: "Full screen" })).toBeVisible();
 
@@ -554,6 +613,17 @@ test("a long PDF opens in parts and fills the screen", async ({ browser }) => {
   await page.getByRole("button", { name: "Delete permanently" }).click();
   await expect(page).toHaveURL(/dashboard/);
   expect((await page.request.get(address)).status()).toBe(404);
+});
+
+test("a PDF over the size limit is shrunk to fit", async ({ browser }) => {
+  const page = await session(browser, "admin@unote.test");
+  const doc = await PDFDocument.create();
+  doc.addPage([400, 560]).drawText("Heavy but simple", { x: 40, y: 500 });
+  // Padding takes it past the 25 MB limit; redrawing the page leaves it behind.
+  await doc.attach(randomBytes(26 * 1024 * 1024), "padding.bin");
+  await page.goto("/upload");
+  await page.locator('input[type="file"][accept*=".pdf"]').setInputFiles({ name: "heavy.pdf", mimeType: "application/pdf", buffer: Buffer.from(await doc.save()) });
+  await expect(page.getByText(/Uploaded · shrunk from 2\d(\.\d)? MB/)).toBeVisible({ timeout: 40_000 });
 });
 
 test("a missing subject can be added while uploading", async ({ browser }) => {
@@ -584,7 +654,8 @@ test("a missing subject can be added while uploading", async ({ browser }) => {
   await expect(page.getByRole("option", { name: "Marine Ecology", exact: true })).toBeVisible();
 });
 
-test("Unote saves and syncs between two visitors", async ({ browser }) => {
+// Tests from here on need nothing made by the ones above, so they run beside them on a site of their own.
+test("Unote saves and syncs between two visitors", { tag: "@apart" }, async ({ browser }) => {
   const a = await session(browser);
   await a.goto("/unote");
   await a.getByLabel("Page name").fill("Study Group");
@@ -601,8 +672,8 @@ test("Unote saves and syncs between two visitors", async ({ browser }) => {
   await expect(a.getByLabel("Page text")).toHaveValue("Moved to 7pm.", { timeout: 10_000 });
 });
 
-test("upload and file APIs refuse abuse", async ({ request }) => {
-  const origin = { origin: "http://localhost:3200" };
+test("upload and file APIs refuse abuse", { tag: "@apart" }, async ({ request, baseURL }) => {
+  const origin = { origin: baseURL! };
   expect((await request.post("/api/uploads", { data: { name: "a.pdf", size: 10 } })).status()).toBe(403);
   expect((await request.post("/api/uploads", { headers: origin, data: { name: "a.pdf", size: 10 } })).status()).toBe(401);
   expect((await request.get("/api/notes/00000000-0000-0000-0000-000000000000/file")).status()).toBe(404);
@@ -614,7 +685,7 @@ test("upload and file APIs refuse abuse", async ({ request }) => {
   }
 });
 
-test("no page overflows on phone, tablet or laptop, and every internal link resolves", async ({ browser }) => {
+test("no page overflows on phone, tablet or laptop, and every internal link resolves", { tag: "@apart" }, async ({ browser }) => {
   test.setTimeout(240_000);
   const page = await session(browser, "admin@unote.test");
   await page.goto("/notes");
@@ -647,11 +718,7 @@ test("no page overflows on phone, tablet or laptop, and every internal link reso
   }
 });
 
-test("no console errors or warnings were seen", () => {
-  expect(problems).toEqual([]);
-});
-
-test("Unote keeps both people's text when they type at once", async ({ browser }) => {
+test("Unote keeps both people's text when they type at once", { tag: "@apart" }, async ({ browser }) => {
   const a = await session(browser);
   const b = await session(browser);
   await a.goto("/unote/together");
@@ -673,7 +740,7 @@ test("Unote keeps both people's text when they type at once", async ({ browser }
   await expect(b.getByLabel("Page text")).toHaveValue(expected, { timeout: 15_000 });
 });
 
-test("Notebook: draw with mouse, pen and finger, type, download and publish", async ({ browser }) => {
+test("Notebook: draw with mouse, pen and finger, type, download and publish", { tag: "@apart" }, async ({ browser }) => {
   const page = await session(browser, "maya@unote.test");
   await page.goto("/notebook/new");
   const sheet = page.getByRole("img", { name: "Page 1" });
@@ -750,7 +817,7 @@ test("Notebook: draw with mouse, pen and finger, type, download and publish", as
   await expect(page.getByText("Handwritten graph notes")).toHaveCount(0);
 });
 
-test("the side menu reaches every feature on a phone", async ({ browser }) => {
+test("the side menu reaches every feature on a phone", { tag: "@apart" }, async ({ browser }) => {
   const page = await session(browser);
   await page.setViewportSize({ width: 375, height: 700 });
   await page.goto("/about");
@@ -780,7 +847,7 @@ test("the side menu reaches every feature on a phone", async ({ browser }) => {
   await expect(menu).toBeHidden();
 });
 
-test("photos taken on a phone become a PDF resource", async ({ browser }) => {
+test("photos taken on a phone become a PDF resource", { tag: "@apart" }, async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   watch(page);
@@ -824,7 +891,7 @@ test("photos taken on a phone become a PDF resource", async ({ browser }) => {
   await expect(page.getByText("Page 1 of 2")).toBeVisible();
 });
 
-test("Notebook: code being typed wraps exactly where it is drawn", async ({ browser }) => {
+test("Notebook: code being typed wraps exactly where it is drawn", { tag: "@apart" }, async ({ browser }) => {
   const page = await session(browser);
   for (const width of [360, 414, 700, 1000, 1366]) {
     await page.setViewportSize({ width, height: 1400 });
@@ -851,7 +918,7 @@ test("Notebook: code being typed wraps exactly where it is drawn", async ({ brow
   }
 });
 
-test("Notebook: code, fonts, shapes, moving and paper", async ({ browser }) => {
+test("Notebook: code, fonts, shapes, moving and paper", { tag: "@apart" }, async ({ browser }) => {
   const page = await session(browser, "maya@unote.test");
   await page.setViewportSize({ width: 1280, height: 1300 });
   await page.goto("/notebook/new");
@@ -926,7 +993,7 @@ test("Notebook: code, fonts, shapes, moving and paper", async ({ browser }) => {
   await visitor.screenshot({ path: "test-results/shots/notebook_view.png" });
 });
 
-test("login and sign-up fit every screen and lead to each other", async ({ browser }) => {
+test("login and sign-up fit every screen and lead to each other", { tag: "@apart" }, async ({ browser }) => {
   const page = await session(browser);
   for (const width of [320, 375, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -953,7 +1020,7 @@ test("login and sign-up fit every screen and lead to each other", async ({ brows
   await expect(page).toHaveURL(/\/upload/);
 });
 
-test("Notebook: select, cut, copy and paste", async ({ browser }) => {
+test("Notebook: select, cut, copy and paste", { tag: "@apart" }, async ({ browser }) => {
   const page = await session(browser);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.setViewportSize({ width: 1280, height: 1300 });
@@ -1030,7 +1097,7 @@ test("Notebook: select, cut, copy and paste", async ({ browser }) => {
   await page.screenshot({ path: "test-results/shots/notebook_sizes.png" });
 });
 
-test("Notebook: hold to move, resize, and lock in place", async ({ browser }) => {
+test("Notebook: hold to move, resize, and lock in place", { tag: "@apart" }, async ({ browser }) => {
   const page = await session(browser);
   await page.setViewportSize({ width: 1280, height: 1300 });
   await page.goto("/notebook/new");
@@ -1101,7 +1168,7 @@ test("Notebook: hold to move, resize, and lock in place", async ({ browser }) =>
   await expect(page.getByText("Write it once. Help everyone.")).toBeVisible();
 });
 
-test("Unote shows typing on the other device almost at once, with the writer's cursor", async ({ browser }) => {
+test("Unote shows typing on the other device almost at once, with the writer's cursor", { tag: "@apart" }, async ({ browser }) => {
   const writer = await session(browser);
   const reader = await session(browser);
   for (const page of [writer, reader]) await page.goto("/unote/quick-sync");
@@ -1124,7 +1191,7 @@ test("Unote shows typing on the other device almost at once, with the writer's c
   await expect(reader.getByLabel("Page text")).toHaveValue("Hello from my phone");
 });
 
-test("a private Unote link cannot be found by its name", async ({ browser }) => {
+test("a private Unote link cannot be found by its name", { tag: "@apart" }, async ({ browser }) => {
   const owner = await session(browser);
   await owner.goto("/unote");
   await owner.getByLabel("Page name").fill("Arif");
@@ -1164,7 +1231,7 @@ test("a private Unote link cannot be found by its name", async ({ browser }) => 
   await expect(stranger.getByText("Private link. Only people")).toBeVisible();
 });
 
-test("visitors can read a resource but need an account to download it", async ({ browser }) => {
+test("visitors can read a resource but need an account to download it", { tag: "@apart" }, async ({ browser }) => {
   const visitor = await session(browser);
   await visitor.goto("/notes");
   await visitor.locator("article a").filter({ hasText: "CPU scheduling algorithms compared" }).click();
@@ -1188,7 +1255,7 @@ test("visitors can read a resource but need an account to download it", async ({
   expect((await visitor.request.get(`${file!.split("?")[0]}?preview=1`)).status()).toBe(200);
 });
 
-test("the maker of a private Unote page can take access back", async ({ browser }) => {
+test("the maker of a private Unote page can take access back", { tag: "@apart" }, async ({ browser }) => {
   const owner = await session(browser);
   await owner.goto("/unote");
   await owner.getByLabel("Page name").fill("study");
@@ -1219,4 +1286,8 @@ test("the maker of a private Unote page can take access back", async ({ browser 
     data: { content: "again", base: 0, writer: { id: "abcdefgh12", caret: 0 } },
   });
   expect(await written.json()).toEqual({ status: "revoked" });
+});
+
+test("no console errors or warnings were seen", () => {
+  expect(problems).toEqual([]);
 });

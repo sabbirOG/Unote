@@ -8,6 +8,8 @@ import { ConfirmAction } from "@/components/confirm";
 import { ActionForm, Field, FieldError, Submit } from "@/components/form";
 import { NoteGrid } from "@/components/note-card";
 import { LiveThread } from "@/components/live-thread";
+import { CommentBody } from "@/components/comment-body";
+import { Votes } from "@/components/votes";
 import { PdfViewer } from "@/components/pdf-viewer";
 import { RatingInput } from "@/components/rating-input";
 import { Reactions, ShareButton } from "@/components/reactions";
@@ -17,7 +19,7 @@ import { Avatar, Stars, StatusBadge } from "@/components/ui";
 import { db, schema } from "@/db";
 import { FILE_TYPES } from "@/lib/constants";
 import { courseSlug, noteJsonLd, noteTitle, pageMeta } from "@/lib/seo";
-import { formatBytes, formatDate, plural } from "@/lib/utils";
+import { formatBytes, formatDate, plural, canStillEdit } from "@/lib/utils";
 import { addComment, deleteComment, deleteReview, saveReview } from "@/server/actions/community";
 import { deleteNote } from "@/server/actions/notes";
 import { getUser } from "@/server/auth";
@@ -25,7 +27,7 @@ import { canView, getNoteBySlug, selectCards } from "@/server/queries";
 import { getSettings } from "@/server/settings";
 import { storage } from "@/server/storage";
 
-const { notes, reviews, comments, profiles, likes, bookmarks } = schema;
+const { notes, reviews, comments, commentVotes, profiles, likes, bookmarks } = schema;
 type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -55,9 +57,9 @@ export default async function NotePage({ params }: Props) {
     db.select({ id: reviews.id, userId: reviews.userId, rating: reviews.rating, body: reviews.body, createdAt: reviews.createdAt, name: profiles.displayName, username: profiles.username })
       .from(reviews).innerJoin(profiles, eq(profiles.userId, reviews.userId))
       .where(eq(reviews.noteId, note.id)).orderBy(desc(reviews.createdAt)).limit(50),
-    db.select({ id: comments.id, userId: comments.userId, body: comments.body, createdAt: comments.createdAt, name: profiles.displayName, username: profiles.username })
+    db.select({ id: comments.id, parentId: comments.parentId, userId: comments.userId, body: comments.body, createdAt: comments.createdAt, editedAt: comments.editedAt, name: profiles.displayName, username: profiles.username })
       .from(comments).innerJoin(profiles, eq(profiles.userId, comments.userId))
-      .where(eq(comments.noteId, note.id)).orderBy(desc(comments.createdAt)).limit(100),
+      .where(eq(comments.noteId, note.id)).orderBy(desc(comments.createdAt)).limit(200),
     user ? db.select().from(likes).where(and(eq(likes.userId, user.id), eq(likes.noteId, note.id))) : [],
     user ? db.select().from(bookmarks).where(and(eq(bookmarks.userId, user.id), eq(bookmarks.noteId, note.id))) : [],
     selectCards()
@@ -85,6 +87,34 @@ export default async function NotePage({ params }: Props) {
     ["File", `${FILE_TYPES[note.fileExt]?.label} · ${formatBytes(note.fileSize)}${note.pageCount ? ` · ${plural(note.pageCount, "page")}` : ""}`],
     ["Uploaded", formatDate(note.createdAt)],
   ];
+
+  const tallies = new Map((await db.select({
+    id: commentVotes.commentId,
+    up: sql<number>`(count(*) filter (where ${commentVotes.value} = 1))::int`,
+    down: sql<number>`(count(*) filter (where ${commentVotes.value} = -1))::int`,
+    mine: user ? sql<number>`coalesce(max(${commentVotes.value}) filter (where ${commentVotes.userId} = ${user.id}), 0)::int` : sql<number>`0`,
+  }).from(commentVotes).innerJoin(comments, eq(comments.id, commentVotes.commentId))
+    .where(eq(comments.noteId, note.id)).groupBy(commentVotes.commentId)).map((t) => [t.id, t]));
+
+  // Newest comments first, each with its replies in the order they were written.
+  const listed = new Set(commentList.map((c) => c.id));
+  const threads = commentList.filter((c) => !c.parentId || !listed.has(c.parentId))
+    .map((c) => ({ ...c, replies: commentList.filter((r) => r.parentId === c.id).reverse() }));
+  const comment = (c: (typeof commentList)[number]) => (
+    <div className="flex gap-3">
+      <Avatar name={c.name} />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm"><Link href={`/u/${c.username}`} className="font-semibold">{c.name}</Link> <span className="text-muted">· {formatDate(c.createdAt)}{c.editedAt && " · edited"}</span></p>
+        <CommentBody noteId={note.id} id={c.id} name={c.name} body={c.body} canReply={Boolean(user)} canEdit={c.userId === user?.id && canStillEdit(c.createdAt)}
+          votes={<Votes target="comment" id={c.id} tally={tallies.get(c.id) ?? { up: 0, down: 0, mine: 0 }} slug={note.slug} signedIn={Boolean(user)} />} />
+      </div>
+      {user && c.userId !== user.id && <ReportDialog noteId={note.id} commentId={c.id} />}
+      {(c.userId === user?.id || user?.role === "admin") && (
+        <ConfirmAction action={deleteComment} fields={{ id: c.id }} trigger={<Trash2 className="size-3.5" />} triggerLabel="Delete comment"
+          triggerClassName="btn btn-ghost btn-sm" title="Delete comment?" description="Replies to it are removed too. This cannot be undone." confirmLabel="Delete" />
+      )}
+    </div>
+  );
 
   return (
     <div className="container-page py-8">
@@ -115,7 +145,7 @@ export default async function NotePage({ params }: Props) {
           ? <Link className="btn btn-primary" href={`/login?next=/notes/${note.slug}`}><Download className="size-4" />Log in to download</Link>
           : <a className="btn btn-primary" href={`${fileUrl}?download=1`} download><Download className="size-4" />Download</a>}
         {approved
-          ? <Reactions noteId={note.id} slug={note.slug} liked={liked.length > 0} saved={saved.length > 0} likeCount={note.likeCount} signedIn={Boolean(user)} />
+          ? <Reactions noteId={note.id} slug={note.slug} saved={saved.length > 0} votes={{ up: note.likeCount, down: note.downCount, mine: liked[0]?.value ?? 0 }} signedIn={Boolean(user)} />
           : <ShareButton />}
         <div className="ml-auto flex gap-2">
           {canManage && (
@@ -201,17 +231,13 @@ export default async function NotePage({ params }: Props) {
                   </ActionForm>
                 ) : <p className="mt-2 text-sm text-muted"><Link className="link" href={`/login?next=/notes/${note.slug}`}>Log in</Link> to join the discussion.</p>}
                 <ul className="mt-3 divide-y divide-line">
-                  {commentList.map((c) => (
-                    <li key={c.id} className="flex gap-3 py-4">
-                      <Avatar name={c.name} />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm"><Link href={`/u/${c.username}`} className="font-semibold">{c.name}</Link> <span className="text-muted">· {formatDate(c.createdAt)}</span></p>
-                        <p className="mt-1 text-sm break-words whitespace-pre-line">{c.body}</p>
-                      </div>
-                      {user && c.userId !== user.id && <ReportDialog noteId={note.id} commentId={c.id} />}
-                      {(c.userId === user?.id || user?.role === "admin") && (
-                        <ConfirmAction action={deleteComment} fields={{ id: c.id }} trigger={<Trash2 className="size-3.5" />} triggerLabel="Delete comment"
-                          triggerClassName="btn btn-ghost btn-sm" title="Delete comment?" description="This cannot be undone." confirmLabel="Delete" />
+                  {threads.map((top) => (
+                    <li key={top.id} className="py-4">
+                      {comment(top)}
+                      {top.replies.length > 0 && (
+                        <ul className="mt-3 ml-5 space-y-3 border-l-2 border-line pl-4 sm:ml-12" aria-label={`Replies to ${top.name}`}>
+                          {top.replies.map((r) => <li key={r.id}>{comment(r)}</li>)}
+                        </ul>
                       )}
                     </li>
                   ))}
