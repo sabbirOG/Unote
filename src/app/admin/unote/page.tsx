@@ -13,7 +13,7 @@ export default async function AdminUnote() {
   const list = await db.select().from(schema.pads).where(eq(schema.pads.revoked, false)).orderBy(desc(schema.pads.updatedAt)).limit(100);
   return (
     <>
-      <PageHeader title="Unote" description="Unote pages are public. Remove any that are abused." />
+      <PageHeader title="Unote" description="Remove any that are abused. Pages with a PIN ask for it when opened." />
       <div className="mt-6">
         {!list.length ? <EmptyState title="No Unote pages yet" /> : (
           <ul className="card divide-y divide-line">

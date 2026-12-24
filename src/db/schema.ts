@@ -216,6 +216,8 @@ export const pads = pgTable("pads", {
   writer: jsonb("writer").$type<Writer>(),
   /** Hash of the cookie of the browser that made a private page. */
   owner: text("owner"),
+  /** Hash of the PIN that opens a page with a short name. */
+  pin: text("pin"),
   /** The owner closed this address. Kept so it cannot be reused. */
   revoked: boolean("revoked").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

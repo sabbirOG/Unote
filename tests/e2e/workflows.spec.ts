@@ -1275,6 +1275,7 @@ test("a private Unote link cannot be found by its name", { tag: "@apart" }, asyn
   const owner = await session(browser);
   await owner.goto("/unote");
   await owner.getByLabel("Page name").fill("Arif");
+  await owner.getByText("Private link", { exact: true }).click();
   await owner.getByRole("button", { name: "Open page" }).click();
   await expect(owner).toHaveURL(/\/unote\/arif--[a-z0-9]{16}$/);
   await expect(owner.getByRole("heading", { name: "arif", exact: true })).toBeVisible();
@@ -1296,6 +1297,7 @@ test("a private Unote link cannot be found by its name", { tag: "@apart" }, asyn
   await owner.goto("/unote");
   await expect(owner.getByRole("link", { name: /^arif/ })).toBeVisible();
   await owner.getByLabel("Page name").fill("Arif");
+  await owner.getByText("Private link", { exact: true }).click();
   await owner.screenshot({ path: "test-results/shots/unote_start.png" });
   await owner.getByRole("button", { name: "Open page" }).click();
   await expect(owner).toHaveURL(/\/unote\/arif--[a-z0-9]{16}$/);
@@ -1339,6 +1341,7 @@ test("the maker of a private Unote page can take access back", { tag: "@apart" }
   const owner = await session(browser);
   await owner.goto("/unote");
   await owner.getByLabel("Page name").fill("study");
+  await owner.getByText("Private link", { exact: true }).click();
   await owner.getByRole("button", { name: "Open page" }).click();
   await expect(owner).toHaveURL(/\/unote\/study--[a-z0-9]{16}$/);
   const old = owner.url();
@@ -1366,6 +1369,98 @@ test("the maker of a private Unote page can take access back", { tag: "@apart" }
     data: { content: "again", base: 0, writer: { id: "abcdefgh12", caret: 0 } },
   });
   expect(await written.json()).toEqual({ status: "revoked" });
+});
+
+test("a short Unote link opens only with its PIN or QR code", { tag: "@apart" }, async ({ browser }) => {
+  const owner = await session(browser);
+  await owner.goto("/unote");
+  await owner.getByLabel("Page name").fill("Sabbir Notes");
+  await owner.screenshot({ path: "test-results/shots/pin_start.png" });
+  await owner.getByLabel("Choose a 6-digit PIN").fill("123456");
+  await owner.getByRole("button", { name: "Open page" }).click();
+  await expect(owner.getByText("too easy to guess")).toBeVisible();
+  await owner.getByLabel("Choose a 6-digit PIN").fill("482915");
+  await owner.getByRole("button", { name: "Open page" }).click();
+  await expect(owner).toHaveURL(/\/unote\/sabbir-notes$/);
+  await owner.getByLabel("Page text").fill("exam on Sunday");
+  await expect(owner.getByText("Saved", { exact: true })).toBeVisible();
+  const link = owner.url();
+  const api = link.replace("/unote/", "/api/unote/");
+
+  // Without the PIN neither the page nor its API gives anything away or accepts anything.
+  const friend = await session(browser);
+  await friend.goto(link);
+  await expect(friend.getByLabel("6-digit PIN")).toBeVisible();
+  await friend.screenshot({ path: "test-results/shots/pin_gate.png" });
+  expect(await friend.content()).not.toContain("exam on Sunday");
+  const read = await friend.request.get(`${api}?rev=0&now`);
+  expect([read.status(), await read.json()]).toEqual([401, { status: "locked" }]);
+  const write = await friend.request.post(api, { headers: { origin: new URL(link).origin }, data: { content: "mine", base: 0, writer: { id: "abcdefgh12", caret: 0 } } });
+  expect(write.status()).toBe(401);
+  await friend.getByLabel("6-digit PIN").fill("482916");
+  await friend.getByRole("button", { name: "Open page" }).click();
+  await expect(friend.getByText("That PIN is not right.")).toBeVisible();
+  await friend.getByLabel("6-digit PIN").fill("482915");
+  await friend.getByRole("button", { name: "Open page" }).click();
+  await expect(friend.getByLabel("Page text")).toHaveValue("exam on Sunday");
+  await expect(friend.getByRole("button", { name: "Change PIN" })).toHaveCount(0);
+  await friend.reload();
+  await expect(friend.getByLabel("Page text")).toHaveValue("exam on Sunday");
+
+  // The name cannot be taken over.
+  await friend.goto("/unote");
+  await friend.getByLabel("Page name").fill("sabbir notes");
+  await friend.getByLabel("Choose a 6-digit PIN").fill("905172");
+  await friend.getByRole("button", { name: "Open page" }).click();
+  await expect(friend.getByText("already used")).toBeVisible();
+  await friend.goto(link);
+
+  // Reads the drawn QR code's key the way a phone would open it: the page opens with no PIN and a clean address.
+  const key = (await friend.context().cookies()).find((c) => c.name === "unote_pin_sabbir-notes")!.value;
+  const phone = await session(browser);
+  await phone.goto(`${link}#k=${key}`);
+  await expect(phone.getByLabel("Page text")).toHaveValue("exam on Sunday");
+  expect(phone.url()).toBe(link);
+
+  // A new PIN shuts out open tabs, old cookies and old QR codes, but not the owner.
+  await owner.getByRole("button", { name: "Change PIN" }).click();
+  await owner.getByLabel("New 6-digit PIN").fill("730264");
+  await owner.getByRole("button", { name: "Save new PIN" }).click();
+  await expect(friend.getByLabel("6-digit PIN")).toBeVisible({ timeout: 10_000 });
+  await expect(phone.getByLabel("6-digit PIN")).toBeVisible({ timeout: 10_000 });
+  await phone.goto("/unote");
+  await phone.goto(`${link}#k=${key}`);
+  await expect(phone.getByLabel("6-digit PIN")).toBeVisible();
+  await owner.reload();
+  await expect(owner.getByLabel("Page text")).toHaveValue("exam on Sunday");
+
+  // Guessing stops being answered, even with the right PIN.
+  for (let i = 0; i < 8; i++) {
+    await phone.getByLabel("6-digit PIN").fill(`11223${i}`);
+    await phone.getByRole("button", { name: "Open page" }).click();
+    await expect(phone.getByRole("button", { name: "Open page" })).toBeEnabled();
+  }
+  await phone.getByLabel("6-digit PIN").fill("730264");
+  await phone.getByRole("button", { name: "Open page" }).click();
+  await expect(phone.getByText("Too many wrong tries")).toBeVisible();
+
+  // An existing long link can be moved to a short one.
+  await owner.goto("/unote");
+  await owner.getByLabel("Page name").fill("moving");
+  await owner.getByText("Private link", { exact: true }).click();
+  await owner.getByRole("button", { name: "Open page" }).click();
+  await expect(owner).toHaveURL(/\/unote\/moving--/);
+  const long = owner.url();
+  await owner.getByLabel("Page text").fill("keep this");
+  await expect(owner.getByText("Saved", { exact: true })).toBeVisible();
+  await owner.getByRole("button", { name: "Short link + PIN" }).click();
+  await owner.getByRole("dialog").getByLabel("6-digit PIN").fill("615038");
+  await owner.getByRole("button", { name: "Move to short link" }).click();
+  await expect(owner).toHaveURL(/\/unote\/moving$/);
+  await expect(owner.getByLabel("Page text")).toHaveValue("keep this");
+  await owner.screenshot({ path: "test-results/shots/pin_page.png" });
+  await owner.goto(long);
+  await expect(owner.getByRole("heading", { name: "Access removed" })).toBeVisible();
 });
 
 test("no console errors or warnings were seen", () => {

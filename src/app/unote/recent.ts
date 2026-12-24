@@ -1,11 +1,9 @@
-import { isPrivate } from "@/lib/unote";
-
 const KEY = "unote:recent";
 
 export function recentPages(): string[] {
   try {
     const list: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(list) ? list.filter((s): s is string => typeof s === "string" && isPrivate(s)) : [];
+    return Array.isArray(list) ? list.filter((s): s is string => typeof s === "string" && /^[a-z0-9][a-z0-9_-]{1,48}$/.test(s)) : [];
   } catch {
     return [];
   }

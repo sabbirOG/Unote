@@ -5,12 +5,15 @@ import { useState } from "react";
 import { encode } from "uqr";
 import { Dialog } from "./dialog";
 
-/** Shows this page's address as a QR code, drawn on the device so the link is sent nowhere. */
-export function QrButton() {
+/**
+ * Shows this page's address as a QR code, drawn on the device so the link is sent nowhere.
+ * `secret` goes in the part after #, which browsers never send to a server.
+ */
+export function QrButton({ secret }: { secret?: string }) {
   const [url, setUrl] = useState("");
-  const code = url ? encode(url, { border: 2 }) : null;
+  const code = url ? encode(secret ? `${url}#k=${secret}` : url, { border: 2 }) : null;
   return (
-    <Dialog trigger={<><QrCode className="size-4" />QR code</>} title="Open on another device" description="Scan this with a phone or tablet camera."
+    <Dialog trigger={<><QrCode className="size-4" />QR code</>} title="Open on another device" description={secret ? "Scan this with a phone or tablet camera. It opens the page without the PIN, so show it only to people you trust." : "Scan this with a phone or tablet camera."}
       onOpen={() => setUrl(window.location.href.split(/[?#]/)[0])}>
       {code && (
         <>

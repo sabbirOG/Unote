@@ -6,11 +6,13 @@ import { sameOrigin } from "@/server/http";
 import { allow, clientIp } from "@/server/rate-limit";
 import { readShare, revisionOf, validSlug, writeShare } from "@/server/unote";
 import { claimOwner } from "@/server/unote-owner";
+import { accessTo } from "@/server/unote-pin";
 
 export const maxDuration = 30;
 const HOLD_MS = 20_000;
 
 type Context = { params: Promise<{ slug: string }> };
+const locked = () => NextResponse.json({ status: "locked" }, { status: 401, headers: { "Cache-Control": "no-store" } });
 const fail = (message: string, status: number) => NextResponse.json({ status: "error", message }, { status });
 
 /**
@@ -23,9 +25,14 @@ export async function GET(request: Request, { params }: Context) {
   const query = new URL(request.url).searchParams;
   const known = Number(query.get("rev"));
   const started = Date.now();
+  if (!(await accessTo(slug)).open) return locked();
   const hold = query.has("now") ? 0 : HOLD_MS;
   for (;;) {
-    if ((await revisionOf(slug)) !== known) return NextResponse.json(await readShare(slug), { headers: { "Cache-Control": "no-store" } });
+    if ((await revisionOf(slug)) !== known) {
+      const share = await readShare(slug);
+      // Asked again after reading: what changed may be the PIN.
+      return (await accessTo(slug)).open ? NextResponse.json(share, { headers: { "Cache-Control": "no-store" } }) : locked();
+    }
     const waited = Date.now() - started;
     if (waited >= hold || request.signal.aborted) return new NextResponse(null, { status: 204 });
     // Quick while someone is likely typing, slower once the page has been quiet.
@@ -46,6 +53,7 @@ export async function POST(request: Request, { params }: Context) {
   if (!validSlug(slug) || !data.success) return fail(data.error?.issues[0]?.message ?? "Invalid page.", 400);
   // Generous because a whole campus can share one address, and typing saves a few times a second.
   if (!(await allow(`unote:${await clientIp()}`, 6000, 600))) return fail("Saving too often. Wait a moment.", 429);
+  if (!(await accessTo(slug)).open) return locked();
   const { content, base, writer } = data.data;
   // Whoever writes a private page into being owns it.
   const owner = base === 0 && isPrivate(slug) ? await claimOwner() : null;

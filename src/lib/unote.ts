@@ -5,6 +5,7 @@ export type SaveResult =
   | { status: "saved"; revision: number }
   | ({ status: "conflict" } & Share)
   | { status: "revoked" }
+  | { status: "locked" }
   | { status: "error"; message: string };
 
 // A private page carries a long random key in its address, so knowing or guessing the name is not enough.
@@ -18,3 +19,14 @@ export const pageName = (slug: string) => slug.replace(PRIVATE, "");
 /** A typed name as it appears in an address. Never ends up looking like a private one by accident. */
 export const cleanName = (raw: string) => raw.toLowerCase().replace(/[^a-z0-9_]+/g, "-").replace(/^[-_]+|[-_]+$/g, "");
 export const privateSlug = (name: string, key: string) => `${cleanName(pageName(name)).slice(0, 30).replace(/[-_]+$/, "") || "note"}--${key}`;
+/** The address of a page that is opened by name alone. */
+export const shortName = (raw: string) => cleanName(raw).slice(0, 49).replace(/[-_]+$/, "");
+
+export const PIN_FIELD = { inputMode: "numeric", pattern: "[0-9]{6}", minLength: 6, maxLength: 6, required: true, autoComplete: "off", title: "Six digits" } as const;
+/** Why a PIN will not do, or null. The ones people try first are refused. */
+export function pinProblem(pin: string) {
+  if (!/^\d{6}$/.test(pin)) return "Use exactly 6 digits for the PIN.";
+  const steps = [...pin].slice(1).map((d, i) => Number(d) - Number(pin[i]));
+  if (steps.every((s) => s === steps[0] && Math.abs(s) <= 1) || pin.slice(0, 3) === pin.slice(3) || /^(\d\d)\1\1$/.test(pin)) return "That PIN is too easy to guess. Choose another.";
+  return null;
+}

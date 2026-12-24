@@ -1,18 +1,19 @@
 "use client";
 
-import { Check, CircleAlert, Download, Globe, Loader2, Lock } from "lucide-react";
+import { Check, CircleAlert, Download, Globe, KeyRound, Loader2, Lock } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { QrButton } from "@/components/qr-button";
 import { ShareButton } from "@/components/reactions";
-import { UNOTE_MAX_CHARS } from "@/lib/constants";
+import { ActionForm, Field, Submit } from "@/components/form";
+import { UNOTE_MAX_CHARS, type FormState } from "@/lib/constants";
 import { mergeText, moveCaret } from "@/lib/merge";
-import { isPrivate, KEY_LENGTH, KEY_LETTERS, pageName, privateSlug, type SaveResult, type Share } from "@/lib/unote";
+import { isPrivate, KEY_LENGTH, KEY_LETTERS, pageName, PIN_FIELD, privateSlug, type SaveResult, type Share } from "@/lib/unote";
 import { toast } from "@/components/toaster";
 import { forgetPage, rememberPage } from "../recent";
 import { Dialog } from "@/components/dialog";
-import { revokeShare } from "@/server/actions/unote";
+import { changePin, revokeShare, shortenShare } from "@/server/actions/unote";
 
 type Status = "saved" | "saving" | "conflict" | "error" | "paused";
 
@@ -24,12 +25,13 @@ const IDLE_MS = 2 * 60_000;
 const PAUSE_MS = 10 * 60_000;
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
-const count = (n: number) => `${n.toLocaleString("en")} / ${UNOTE_MAX_CHARS.toLocaleString("en")} characters · anyone with the link can edit`;
+const count = (n: number) => `${n.toLocaleString("en")} / ${UNOTE_MAX_CHARS.toLocaleString("en")} characters · anyone who can open this page can edit it`;
 const TEXT = "field h-[60vh] min-h-60 p-5 leading-7 [scrollbar-gutter:stable] whitespace-pre-wrap break-words";
 
-export function ShareEditor({ slug, initial, owner }: { slug: string; initial: Share; owner: boolean }) {
+export function ShareEditor({ slug, initial, owner, pinKey }: { slug: string; initial: Share; owner: boolean; pinKey: string | null }) {
   const router = useRouter();
   const hidden = isPrivate(slug);
+  const pinned = pinKey !== null;
   const [revoked, setRevoked] = useState(Boolean(initial.revoked));
   const [revoking, setRevoking] = useState(false);
   /** Set once this page is closed to us, so nothing more is sent or fetched. */
@@ -94,11 +96,20 @@ export function ShareEditor({ slug, initial, owner }: { slug: string; initial: S
     forgetPage(slug);
   }, [slug]);
 
+  /** The PIN was changed, or the page was removed: load again, which asks for the PIN if there is one. */
+  const reopen = useCallback(() => {
+    gone.current = true;
+    latest.current = synced.current = "";
+    window.location.reload();
+  }, []);
+
   /** Fold someone else's version into ours. */
   const receive = useCallback((remote: Share) => {
     changedAt.current = Date.now();
     if (gone.current) return;
     if (remote.revoked) return lock();
+    // With the page gone its name is public again; nothing meant for the PIN page may be written there.
+    if (remote.revision === 0 && pinned) return reopen();
     if (remote.revision === 0) {
       // Removed by a moderator: do not put it back from this tab.
       revision.current = 0;
@@ -126,7 +137,7 @@ export function ShareEditor({ slug, initial, owner }: { slug: string; initial: S
     show(merged.text);
     if (remote.writer) showPeer(moveCaret(remote.content, merged.text, remote.writer.caret));
     if (merged.text === remote.content) saved();
-  }, [me, show, showPeer, saved, lock]);
+  }, [me, show, showPeer, saved, lock, pinned, reopen]);
 
   const save = useCallback(async function run() {
     clearTimeout(timer.current);
@@ -149,6 +160,8 @@ export function ShareEditor({ slug, initial, owner }: { slug: string; initial: S
         saved();
       } else if (result.status === "revoked") {
         if (!gone.current) lock();
+      } else if (result.status === "locked") {
+        if (!gone.current) reopen();
       } else if (result.status === "conflict") {
         // Changing the text under a half-typed character breaks input methods; the next save tries again.
         if (composing.current) await sleep(200);
@@ -167,7 +180,7 @@ export function ShareEditor({ slug, initial, owner }: { slug: string; initial: S
     }
     // Anything typed or merged while the request was in flight goes out next. Failures wait a moment.
     if (!theirs.current && latest.current !== synced.current) timer.current ??= setTimeout(run, failed ? 2000 : SEND_MS);
-  }, [slug, me, receive, saved, lock]);
+  }, [slug, me, receive, saved, lock, reopen]);
 
   function change(value: string) {
     changedAt.current = Date.now();
@@ -203,6 +216,8 @@ export function ShareEditor({ slug, initial, owner }: { slug: string; initial: S
             // While our own save is on its way, its reply settles what the page holds.
             if (alive && !saving.current && !composing.current) receive(remote);
             if (latest.current !== synced.current) void save();
+          } else if (response.status === 401) {
+            if (alive && !gone.current) reopen();
           } else if (!response.ok) await sleep(3000);
         } catch {
           if (alive && !request.signal.aborted) await sleep(2000);
@@ -232,13 +247,15 @@ export function ShareEditor({ slug, initial, owner }: { slug: string; initial: S
       window.removeEventListener("beforeunload", warn);
       void save();
     };
-  }, [slug, save, receive]);
+  }, [slug, save, receive, reopen]);
 
   useEffect(() => {
-    if (!hidden) return;
+    // Scanned on a device that already had access: keep the key out of the address bar.
+    if (location.hash.startsWith("#k=")) history.replaceState(null, "", location.pathname);
+    if (!hidden && !pinned) return;
     if (initial.revoked) forgetPage(slug);
     else rememberPage(slug);
-  }, [hidden, slug, initial.revoked]);
+  }, [hidden, pinned, slug, initial.revoked]);
 
   async function revoke() {
     setRevoking(true);
@@ -253,6 +270,27 @@ export function ShareEditor({ slug, initial, owner }: { slug: string; initial: S
     forgetPage(slug);
     toast("Old link closed. Share the new link with people who should still have access.");
     router.replace(`/unote/${result.slug}`);
+  }
+
+  async function shorten(_: FormState, form: FormData): Promise<FormState> {
+    await save();
+    gone.current = true;
+    const result = await shortenShare(slug, String(form.get("name")), String(form.get("pin"))).catch(() => ({ error: "Could not change the link. Check your connection." }));
+    if ("error" in result) {
+      gone.current = false;
+      return { error: result.error };
+    }
+    forgetPage(slug);
+    router.replace(`/unote/${result.slug}`);
+    return { ok: "Short link ready. The old long link is closed." };
+  }
+
+  async function newPin(_: FormState, form: FormData): Promise<FormState> {
+    const result = await changePin(slug, String(form.get("pin"))).catch(() => ({ error: "Could not change the PIN. Check your connection." }));
+    if ("error" in result) return { error: result.error };
+    // Brings the key for the new QR code.
+    router.refresh();
+    return { ok: "PIN changed. Everyone else needs the new one." };
   }
 
   async function copyToPrivate() {
@@ -310,7 +348,7 @@ export function ShareEditor({ slug, initial, owner }: { slug: string; initial: S
           {{ saved: "Saved", saving: "Saving…", conflict: "Changed elsewhere", error: message, paused: "Paused. Tap to continue." }[status]}
         </p>
         <ShareButton label="Copy link" />
-        <QrButton />
+        <QrButton secret={pinKey ?? undefined} />
         <button className="btn btn-secondary" disabled={empty} onClick={() => {
           const a = document.createElement("a");
           a.href = URL.createObjectURL(new Blob([latest.current], { type: "text/plain;charset=utf-8" }));
@@ -319,10 +357,31 @@ export function ShareEditor({ slug, initial, owner }: { slug: string; initial: S
           URL.revokeObjectURL(a.href);
         }}><Download className="size-4" />.txt</button>
       </div>
-      <div className={hidden ? "flex items-center gap-2 text-sm text-muted" : "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-brand-soft px-4 py-2.5 text-sm"}>
-        {hidden
+      <div className={hidden || pinned ? "flex flex-wrap items-center gap-2 text-sm text-muted" : "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-brand-soft px-4 py-2.5 text-sm"}>
+        {pinned
+          ? <>
+            <span className="flex min-w-0 flex-1 items-center gap-2"><KeyRound className="size-4 shrink-0" aria-hidden />Short link with a PIN. Others need the PIN to open this page.</span>
+            {owner && (
+              <Dialog title="Change PIN?" description="Everyone else is asked for the new PIN, and older QR codes stop working." triggerClassName="btn btn-secondary btn-sm" trigger={<><KeyRound className="size-4" />Change PIN</>}>
+                <ActionForm action={newPin} className="space-y-4" resetOnSuccess>
+                  <Field label="New 6-digit PIN" name="pin" {...PIN_FIELD} />
+                  <Submit>Save new PIN</Submit>
+                </ActionForm>
+              </Dialog>
+            )}
+          </>
+          : hidden
           ? <>
             <span className="flex min-w-0 flex-1 items-center gap-2"><Lock className="size-4 shrink-0" aria-hidden />Private link. Only people you give it to can open this page.</span>
+            {owner && (
+              <Dialog title="Use a short link" description="Your text moves to an address you can remember, opened with a PIN. This long link stops working." triggerClassName="btn btn-secondary btn-sm" trigger={<><KeyRound className="size-4" />Short link + PIN</>}>
+                <ActionForm action={shorten} className="space-y-4">
+                  <Field label="Name" name="name" defaultValue={pageName(slug)} minLength={2} maxLength={49} required autoComplete="off" />
+                  <Field label="6-digit PIN" name="pin" {...PIN_FIELD} hint="Write it down. It cannot be shown again." />
+                  <Submit>Move to short link</Submit>
+                </ActionForm>
+              </Dialog>
+            )}
             {owner && (
               <Dialog title="Revoke access?" description="This link stops working for everyone you shared it with, and your text moves to a new link. Text they already copied stays with them."
                 triggerClassName="btn btn-secondary btn-sm" trigger={<><Lock className="size-4" />Revoke access</>}>
