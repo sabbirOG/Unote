@@ -12,7 +12,7 @@ export default function About() {
         <li>Preview PDFs and text files before downloading.</li>
         <li>Save, rate, review and discuss resources.</li>
         <li>Upload your own notes and build a public profile.</li>
-        <li>Use Unote: a live page of text at any address you choose.</li>
+        <li>Use Unote: a live page of text at an address you choose, opened with a PIN.</li>
       </ul>
       <h2>How quality is kept</h2>
       <p>Uploads are reviewed by moderators before publication unless the administrators have turned on automatic approval. Anyone signed in can report a problem.</p>

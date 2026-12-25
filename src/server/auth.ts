@@ -1,4 +1,4 @@
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
@@ -39,6 +39,7 @@ export const getUser = cache(async () => {
       email: users.email,
       role: users.role,
       createdAt: users.createdAt,
+      verified: sql<boolean>`${users.emailVerifiedAt} is not null`,
       username: profiles.username,
       displayName: profiles.displayName,
       bio: profiles.bio,
@@ -57,6 +58,13 @@ export type SessionUser = NonNullable<Awaited<ReturnType<typeof getUser>>>;
 export async function requireUser(next?: string) {
   const user = await getUser();
   if (!user) redirect(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
+  return user;
+}
+
+/** For pages where something is published, which needs a confirmed email. */
+export async function requireVerified(next: string) {
+  const user = await requireUser(next);
+  if (!user.verified) redirect(`/verify-email?next=${encodeURIComponent(next)}`);
   return user;
 }
 

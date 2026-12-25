@@ -64,6 +64,8 @@ export async function restoreBackup(file: Buffer) {
       await tx.execute(sql`insert into ${table} (${list})
         select ${list} from json_populate_recordset(null::${table}, ${JSON.stringify(data)}::text::json)`);
     }
+    // Members in copies from before emails were confirmed are taken as confirmed, as they were then.
+    if (tables.users?.length && !("email_verified_at" in (tables.users[0] as object))) await tx.execute(sql`update users set email_verified_at = created_at`);
     for (const name of SERIAL) {
       await tx.execute(sql`select setval(pg_get_serial_sequence(${name}, 'id'), coalesce(max(id), 1), max(id) is not null) from ${sql.identifier(name)}`);
     }

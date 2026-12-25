@@ -36,6 +36,7 @@ export type FormState = { ok?: string; error?: string; fields?: Record<string, s
 /** Member actions shown in the admin panel's user activity log. */
 export const USER_ACTIONS = {
   "account.register": "Signed up",
+  "email.verified": "Confirmed email",
   "auth.login": "Logged in",
   "auth.failed": "Wrong password",
   "auth.logout": "Logged out",

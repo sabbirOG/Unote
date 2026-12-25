@@ -1,6 +1,6 @@
 # NotesforNotes
 
-A library for academic notes: search, preview, download, review and upload study material, with moderation and an admin dashboard. It also has **Unote**, live shared pages of text at any address (`/unote/study-group`), and **Notebook** (`/notebook`): pages you draw or type on, download as PDF or PNG, and publish.
+A library for academic notes: search, preview, download, review and upload study material, with moderation and an admin dashboard. It also has **Unote**, live shared pages of text at a short address (`/unote/study-group`) opened with a PIN, and **Notebook** (`/notebook`): pages you draw or type on, download as PDF or PNG, and publish.
 
 ## Run locally
 
@@ -97,7 +97,7 @@ The browser tests use a throwaway database in `.data/e2e`. To run them against a
 - Word, PowerPoint and Excel files are download-only; PDF, text and Markdown have previews.
 - Search covers titles, descriptions, keywords and metadata, not the text inside files.
 - A file uploaded but never published stays in storage. Add a lifecycle rule or periodic cleanup.
-- Unote pages are public to anyone who has or guesses the address.
+- New Unote pages need a PIN. Older ones without a PIN are open to anyone who has or guesses the address.
 - The terms and privacy pages are starting drafts and need legal review.
 
 ## Backups

@@ -7,6 +7,7 @@ import { sameOrigin } from "@/server/http";
 import { allow, TOO_MANY } from "@/server/rate-limit";
 import { getSettings } from "@/server/settings";
 import { storage } from "@/server/storage";
+import { UNVERIFIED } from "@/server/verify";
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
 
@@ -15,6 +16,7 @@ export async function POST(request: Request) {
   if (!sameOrigin(request)) return fail("Cross-origin request refused.", 403);
   const user = await getUser();
   if (!user) return fail("Sign in to upload.", 401);
+  if (!user.verified) return fail(UNVERIFIED, 403);
   const body = z.object({ name: z.string().min(1).max(200), size: z.number().int().positive() })
     .safeParse(await request.json().catch(() => null));
   if (!body.success) return fail("Choose a file that is not empty.", 400);

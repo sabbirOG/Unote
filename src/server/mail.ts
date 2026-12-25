@@ -1,6 +1,9 @@
 import { appendFile } from "node:fs/promises";
 import nodemailer from "nodemailer";
 
+/** Whether members can receive email. Without it nobody could confirm an address, so none is asked for. */
+export const mailReady = () => Boolean(process.env.MAIL_OUTBOX_FILE || (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD) || process.env.NODE_ENV !== "production");
+
 /** Sends from a Gmail account when configured; otherwise prints to the server log (development). */
 export async function sendMail(to: string, subject: string, text: string) {
   // Test hook: capture outgoing mail in a file instead of sending it.

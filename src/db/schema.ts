@@ -23,6 +23,8 @@ export const users = pgTable("users", {
   status: userStatus("status").notNull().default("active"),
   createdAt: createdAt(),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  /** When they proved the address is theirs. Until then they cannot publish anything. */
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
 }, (t) => [uniqueIndex("users_email_uq").on(t.email)]);
 
 export const universities = pgTable("universities", {
@@ -85,6 +87,13 @@ export const sessions = pgTable("sessions", {
 export const passwordResets = pgTable("password_resets", {
   tokenHash: text("token_hash").primaryKey(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+export const emailVerifications = pgTable("email_verifications", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 

@@ -6,7 +6,7 @@ import { sameOrigin } from "@/server/http";
 import { allow, clientIp } from "@/server/rate-limit";
 import { readShare, revisionOf, validSlug, writeShare } from "@/server/unote";
 import { claimOwner } from "@/server/unote-owner";
-import { accessTo, memberNamed } from "@/server/unote-pin";
+import { accessTo } from "@/server/unote-pin";
 
 export const maxDuration = 30;
 const HOLD_MS = 20_000;
@@ -53,9 +53,10 @@ export async function POST(request: Request, { params }: Context) {
   if (!validSlug(slug) || !data.success) return fail(data.error?.issues[0]?.message ?? "Invalid page.", 400);
   // Generous because a whole campus can share one address, and typing saves a few times a second.
   if (!(await allow(`unote:${await clientIp()}`, 6000, 600))) return fail("Saving too often. Wait a moment.", 429);
-  if (!(await accessTo(slug)).open) return locked();
+  const access = await accessTo(slug);
+  if (!access.open) return locked();
   const { content, base, writer } = data.data;
-  if (base === 0 && (await memberNamed(slug)) && !(await accessTo(slug)).exists) return fail("This name belongs to a member.", 403);
+  if (base === 0 && !isPrivate(slug) && !access.exists) return fail("This page has to be started with a PIN.", 403);
   // Whoever writes a private page into being owns it.
   const owner = base === 0 && isPrivate(slug) ? await claimOwner() : null;
   return NextResponse.json(await writeShare(slug, content, base, writer, owner));

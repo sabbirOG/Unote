@@ -96,7 +96,7 @@ if (demo) {
   for (const u of data.demoUsers) {
     let [row] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, u.email));
     if (!row) {
-      [row] = await db.insert(schema.users).values({ email: u.email, passwordHash, role: u.role }).returning({ id: schema.users.id });
+      [row] = await db.insert(schema.users).values({ email: u.email, passwordHash, role: u.role, emailVerifiedAt: new Date() }).returning({ id: schema.users.id });
       await db.insert(schema.profiles).values({ userId: row.id, username: u.username, displayName: u.displayName });
     }
     userIds.push(row.id);
@@ -134,6 +134,8 @@ if (demo) {
       createdAt: new Date(Date.now() - (data.demoNotes.length - i) * 86_400_000),
     });
   }
+  // A page from before PINs were needed; new ones like it can no longer be made.
+  await db.insert(schema.pads).values({ slug: "old-public-page", content: "", revision: 1 }).onConflictDoNothing();
 }
 
 console.log(demo ? "Seeded reference and demo data." : "Seeded reference data.");

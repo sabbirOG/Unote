@@ -21,7 +21,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
   const pages = Math.max(1, Math.ceil(n / SIZE));
   const page = Math.min(Math.max(1, Number(params.page) || 1), pages);
   const list = await db
-    .select({ id: users.id, email: users.email, role: users.role, status: users.status, joined: users.createdAt, name: profiles.displayName, username: profiles.username,
+    .select({ id: users.id, email: users.email, verified: sql<boolean>`${users.emailVerifiedAt} is not null`, role: users.role, status: users.status, joined: users.createdAt, name: profiles.displayName, username: profiles.username,
       uploads: sql<number>`(select count(*)::int from ${notes} where ${notes.ownerId} = "users"."id")` })
     .from(users).innerJoin(profiles, eq(profiles.userId, users.id)).where(where)
     .orderBy(desc(users.createdAt)).limit(SIZE).offset((page - 1) * SIZE);
@@ -38,7 +38,7 @@ export default async function AdminUsers({ searchParams }: { searchParams: Promi
                 <Avatar name={u.name} />
                 <div className="min-w-0 flex-1 basis-56">
                   <p className="font-semibold"><Link href={`/u/${u.username}`} className="hover:text-brand">{u.name}</Link> <span className="font-normal text-muted">@{u.username}</span></p>
-                  <p className="truncate text-sm text-muted">{u.email} · joined {formatDate(u.joined)} · {plural(u.uploads, "upload")}</p>
+                  <p className="truncate text-sm text-muted">{u.email}{!u.verified && " (not confirmed)"} · joined {formatDate(u.joined)} · {plural(u.uploads, "upload")}</p>
                 </div>
                 {u.role === "admin" && <span className="chip bg-brand-soft text-brand">Admin</span>}
                 <StatusBadge status={u.status} />

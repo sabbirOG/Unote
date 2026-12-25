@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db, schema } from "@/db";
@@ -8,7 +8,8 @@ import { RESERVED_USERNAMES, type FormState } from "@/lib/constants";
 import { appUrl, safeNext } from "@/lib/utils";
 import { createSession, destroySession, getUser } from "../auth";
 import { hashPassword, newToken, sha256, verifyPassword } from "../crypto";
-import { sendMail } from "../mail";
+import { mailReady, sendMail } from "../mail";
+import { sendVerification } from "../verify";
 import { allow, clientIp, TOO_MANY } from "../rate-limit";
 import { getSettings } from "../settings";
 import { notify } from "../notify";
@@ -44,7 +45,7 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
   let userId: string;
   try {
     userId = await db.transaction(async (tx) => {
-      const [user] = await tx.insert(users).values({ email: data.email, passwordHash }).returning({ id: users.id });
+      const [user] = await tx.insert(users).values({ email: data.email, passwordHash, emailVerifiedAt: mailReady() ? null : new Date() }).returning({ id: users.id });
       await tx.insert(profiles).values({ userId: user.id, username: data.username, displayName: data.displayName, universityId: data.universityId });
       return user.id;
     });
@@ -55,8 +56,10 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
   await createSession(userId);
   await logUser(userId, "account.register");
   await notify(userId, "Welcome to NotesforNotes. Find notes in the library, or upload your own.", "/notes");
-  go(safeNext(form.get("next")), "welcome");
-  return null;
+  const next = safeNext(form.get("next"));
+  if (!mailReady()) go(next, "welcome");
+  await sendVerification(userId, data.email);
+  redirect(`/verify-email?next=${encodeURIComponent(next)}`);
 }
 
 let dummyHash: Promise<string> | undefined;
@@ -120,7 +123,8 @@ export async function resetPassword(_: FormState, form: FormData): Promise<FormS
       .where(and(eq(passwordResets.tokenHash, sha256(data.token)), gt(passwordResets.expiresAt, new Date())))
       .returning();
     if (!row) return null;
-    await tx.update(users).set({ passwordHash }).where(eq(users.id, row.userId));
+    // The link reached them, which proves the address too.
+    await tx.update(users).set({ passwordHash, emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())` }).where(eq(users.id, row.userId));
     await tx.delete(sessions).where(eq(sessions.userId, row.userId));
     return row.userId;
   });

@@ -44,6 +44,26 @@ async function session(browser: Browser, email?: string, password = demoPassword
   return page;
 }
 
+/** Starts a Unote page, or opens it when it exists. */
+async function openUnote(page: Page, name: string, pin = "482915") {
+  await page.goto("/unote");
+  await page.getByLabel("Page name").fill(name);
+  await page.getByLabel("6-digit PIN").fill(pin);
+  await page.getByRole("button", { name: "Open page" }).click();
+  await page.waitForURL(/\/unote\/./);
+  await expect(page.getByLabel("Page text")).toBeVisible();
+}
+
+/** A page from before PINs: a long secret link. */
+async function oldPrivateUnote(page: Page, name: string, text: string) {
+  await page.goto("/unote");
+  const slug = `${name}--${randomBytes(8).toString("hex")}`;
+  const made = await page.request.post(`/api/unote/${slug}`, { headers: { origin: new URL(page.url()).origin }, data: { content: text, base: 0, writer: { id: "abcdefgh12", caret: 0 } } });
+  expect(await made.json()).toMatchObject({ status: "saved" });
+  await page.goto(`/unote/${slug}`);
+  await expect(page.getByLabel("Page text")).toHaveValue(text);
+}
+
 async function pdfBytes() {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -86,8 +106,40 @@ test("registration validates, signs up, and protects pages", async ({ browser })
   await page.getByLabel("Password").fill(student.password);
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/dashboard/);
+  await expect(page).toHaveURL(/verify-email/);
+  await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+  await page.screenshot({ path: "test-results/shots/verify_email.png" });
+
+  // Until the email is confirmed nothing can be published, whichever way it is tried.
+  await page.goto("/upload");
+  await expect(page).toHaveURL(/verify-email\?next=%2Fupload/);
+  const origin = new URL(page.url()).origin;
+  expect((await page.request.post("/api/uploads", { headers: { origin }, data: { name: "a.pdf", size: 10 } })).status()).toBe(403);
+  await page.goto("/u/maya_sample");
+  await expect(page.getByText("Confirm your email to upload, comment and vote.")).toBeVisible();
+  await page.getByRole("button", { name: "Follow Maya Sample" }).click();
+  await expect(page.getByText("Confirm your email first.")).toBeVisible();
+
+  // A mistyped address can be corrected, though not to someone else's, and only the newest link works.
+  await page.goto("/verify-email");
+  await page.getByText("Wrong email address?").click();
+  await page.getByLabel("Correct email").fill("maya@unote.test");
+  await page.getByRole("button", { name: "Change it and send a link" }).click();
+  await expect(page.getByText("already has an account")).toBeVisible();
+  await page.getByRole("button", { name: "Send the link again" }).click();
+  await expect(page.getByText("A new link is on its way")).toBeVisible();
+  const links = () => readFileSync(".data/e2e/outbox.log", "utf8").match(/http\S+verify-email\?token=\S+/g) ?? [];
+  await expect.poll(() => links().length).toBe(2);
+  const phone = await session(browser);
+  await phone.goto(links()[0]!);
+  await phone.getByRole("button", { name: "Confirm my email" }).click();
+  await expect(phone.getByText("invalid or has expired")).toBeVisible();
+  await phone.goto(links()[1]!);
+  await phone.getByRole("button", { name: "Confirm my email" }).click();
+  await expect(phone).toHaveURL(/\/login/);
+  await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Hello, Test" })).toBeVisible();
+  await expect(page.getByText("Confirm your email to upload")).toHaveCount(0);
 
   await page.goto("/admin");
   await expect(page).toHaveURL(/dashboard/);
@@ -792,15 +844,16 @@ test("members follow each other and hear about new uploads", async ({ browser })
 test("Unote saves and syncs between two visitors", { tag: "@apart" }, async ({ browser }) => {
   const a = await session(browser);
   await a.goto("/unote");
-  await a.getByLabel("Page name").fill("Study Group");
-  await a.getByText("Public name").click();
-  await a.getByRole("button", { name: "Open page" }).click();
+  await expect(a.getByText("Private link")).toHaveCount(0);
+  await expect(a.getByText("Public name")).toHaveCount(0);
+  await a.screenshot({ path: "test-results/shots/unote_start.png" });
+  await openUnote(a, "Study Group");
   await expect(a).toHaveURL(/\/unote\/study-group$/);
   await a.getByLabel("Page text").fill("Meet at 6pm in the library.");
   await expect(a.getByText("Saved", { exact: true })).toBeVisible();
 
   const b = await session(browser);
-  await b.goto("/unote/study-group");
+  await openUnote(b, "study group");
   await expect(b.getByLabel("Page text")).toHaveValue("Meet at 6pm in the library.");
   await b.getByLabel("Page text").fill("Moved to 7pm.");
   await expect(a.getByLabel("Page text")).toHaveValue("Moved to 7pm.", { timeout: 10_000 });
@@ -862,10 +915,10 @@ test("no page overflows on phone, tablet or laptop, and every internal link reso
 test("Unote keeps both people's text when they type at once", { tag: "@apart" }, async ({ browser }) => {
   const a = await session(browser);
   const b = await session(browser);
-  await a.goto("/unote/together");
+  await openUnote(a, "together");
   await a.getByLabel("Page text").fill("Top line\n\nBottom line");
   await expect(a.getByText("Saved", { exact: true })).toBeVisible();
-  await b.goto("/unote/together");
+  await openUnote(b, "together");
   await expect(b.getByLabel("Page text")).toHaveValue("Top line\n\nBottom line");
 
   // One types at the end of the first line while the other types at the end of the last.
@@ -1312,7 +1365,7 @@ test("Notebook: hold to move, resize, and lock in place", { tag: "@apart" }, asy
 test("Unote shows typing on the other device almost at once, with the writer's cursor", { tag: "@apart" }, async ({ browser }) => {
   const writer = await session(browser);
   const reader = await session(browser);
-  for (const page of [writer, reader]) await page.goto("/unote/quick-sync");
+  for (const page of [writer, reader]) await openUnote(page, "quick-sync");
   await writer.getByLabel("Page text").pressSequentially("Hello ");
   await expect(reader.getByLabel("Page text")).toHaveValue("Hello ", { timeout: 6000 });
 
@@ -1332,46 +1385,33 @@ test("Unote shows typing on the other device almost at once, with the writer's c
   await expect(reader.getByLabel("Page text")).toHaveValue("Hello from my phone");
 });
 
-test("a private Unote link cannot be found by its name", { tag: "@apart" }, async ({ browser }) => {
+test("older Unote pages keep working, and new names need a PIN", { tag: "@apart" }, async ({ browser }) => {
   const owner = await session(browser);
-  await owner.goto("/unote");
-  await owner.getByLabel("Page name").fill("Arif");
-  await owner.getByText("Private link", { exact: true }).click();
-  await owner.getByRole("button", { name: "Open page" }).click();
-  await expect(owner).toHaveURL(/\/unote\/arif--[a-z0-9]{16}$/);
-  await expect(owner.getByRole("heading", { name: "arif", exact: true })).toBeVisible();
-  await owner.getByLabel("Page text").fill("only for my friends");
-  await expect(owner.getByText("Saved", { exact: true })).toBeVisible();
+  await oldPrivateUnote(owner, "arif", "only for my friends");
   const link = owner.url();
-
-  // Someone who tries the plain name, or a wrong key, sees an empty page.
-  const stranger = await session(browser);
-  for (const guess of ["arif", "arif--aaaaaaaaaaaaaaaa"]) {
-    await stranger.goto(`/unote/${guess}`);
-    await expect(stranger.getByLabel("Page text")).toHaveValue("");
-  }
   const friend = await session(browser);
   await friend.goto(link);
   await expect(friend.getByLabel("Page text")).toHaveValue("only for my friends");
-
-  // The same name again makes a different page, and this device remembers its own.
   await owner.goto("/unote");
   await expect(owner.getByRole("link", { name: /^arif/ })).toBeVisible();
-  await owner.getByLabel("Page name").fill("Arif");
-  await owner.getByText("Private link", { exact: true }).click();
-  await owner.screenshot({ path: "test-results/shots/unote_start.png" });
-  await owner.getByRole("button", { name: "Open page" }).click();
-  await expect(owner).toHaveURL(/\/unote\/arif--[a-z0-9]{16}$/);
-  expect(owner.url()).not.toBe(link);
-  await expect(owner.getByLabel("Page text")).toHaveValue("");
 
-  // A public page can be copied to a private link with its text.
-  await stranger.goto("/unote/sabbir");
+  // An unused name offers to start the page, and cannot be written to without a PIN.
+  const stranger = await session(browser);
+  await stranger.goto("/unote/arif");
+  await expect(stranger.getByText("There is no page with this name yet.")).toBeVisible();
+  await expect(stranger.getByLabel("Page text")).toHaveCount(0);
+  const write = await stranger.request.post("/api/unote/arif", { headers: { origin: new URL(link).origin }, data: { content: "open", base: 0, writer: { id: "abcdefgh12", caret: 0 } } });
+  expect(write.status()).toBe(403);
+  await stranger.getByLabel("6-digit PIN").fill("905172");
+  await stranger.getByRole("button", { name: "Make this page" }).click();
+  await expect(stranger.getByLabel("Page text")).toHaveValue("");
+
+  // An old public page still opens by name and can be copied to a private link.
+  await stranger.goto("/unote/old-public-page");
   await stranger.getByLabel("Page text").fill("started in public");
   await stranger.getByRole("button", { name: "Make a private copy" }).click();
-  await expect(stranger).toHaveURL(/\/unote\/sabbir--[a-z0-9]{16}$/);
+  await expect(stranger).toHaveURL(/\/unote\/old-public-page--[a-z0-9]{16}$/);
   await expect(stranger.getByLabel("Page text")).toHaveValue("started in public");
-  await expect(stranger.getByText("Private link. Only people")).toBeVisible();
 });
 
 test("visitors can read a resource but need an account to download it", { tag: "@apart" }, async ({ browser }) => {
@@ -1400,14 +1440,8 @@ test("visitors can read a resource but need an account to download it", { tag: "
 
 test("the maker of a private Unote page can take access back", { tag: "@apart" }, async ({ browser }) => {
   const owner = await session(browser);
-  await owner.goto("/unote");
-  await owner.getByLabel("Page name").fill("study");
-  await owner.getByText("Private link", { exact: true }).click();
-  await owner.getByRole("button", { name: "Open page" }).click();
-  await expect(owner).toHaveURL(/\/unote\/study--[a-z0-9]{16}$/);
+  await oldPrivateUnote(owner, "study", "for the group");
   const old = owner.url();
-  await owner.getByLabel("Page text").fill("for the group");
-  await expect(owner.getByText("Saved", { exact: true })).toBeVisible();
 
   const friend = await session(browser);
   await friend.goto(old);
@@ -1437,10 +1471,10 @@ test("a short Unote link opens only with its PIN or QR code", { tag: "@apart" },
   await owner.goto("/unote");
   await owner.getByLabel("Page name").fill("Sabbir Notes");
   await owner.screenshot({ path: "test-results/shots/pin_start.png" });
-  await owner.getByLabel("Choose a 6-digit PIN").fill("123456");
+  await owner.getByLabel("6-digit PIN").fill("123456");
   await owner.getByRole("button", { name: "Open page" }).click();
   await expect(owner.getByText("too easy to guess")).toBeVisible();
-  await owner.getByLabel("Choose a 6-digit PIN").fill("482915");
+  await owner.getByLabel("6-digit PIN").fill("482915");
   await owner.getByRole("button", { name: "Open page" }).click();
   await expect(owner).toHaveURL(/\/unote\/sabbir-notes$/);
   await owner.getByLabel("Page text").fill("exam on Sunday");
@@ -1468,13 +1502,13 @@ test("a short Unote link opens only with its PIN or QR code", { tag: "@apart" },
   await friend.reload();
   await expect(friend.getByLabel("Page text")).toHaveValue("exam on Sunday");
 
-  // The name cannot be taken over.
-  await friend.goto("/unote");
-  await friend.getByLabel("Page name").fill("sabbir notes");
-  await friend.getByLabel("Choose a 6-digit PIN").fill("905172");
-  await friend.getByRole("button", { name: "Open page" }).click();
-  await expect(friend.getByText("already used")).toBeVisible();
-  await friend.goto(link);
+  // The name cannot be taken over by someone who does not know the PIN.
+  const other = await session(browser);
+  await other.goto("/unote");
+  await other.getByLabel("Page name").fill("sabbir notes");
+  await other.getByLabel("6-digit PIN").fill("905172");
+  await other.getByRole("button", { name: "Open page" }).click();
+  await expect(other.getByText("already used, and that is not its PIN")).toBeVisible();
 
   // Reads the drawn QR code's key the way a phone would open it: the page opens with no PIN and a clean address.
   const key = (await friend.context().cookies()).find((c) => c.name === "unote_pin_sabbir-notes")!.value;
@@ -1506,14 +1540,8 @@ test("a short Unote link opens only with its PIN or QR code", { tag: "@apart" },
   await expect(phone.getByText("Too many wrong tries")).toBeVisible();
 
   // An existing long link can be moved to a short one.
-  await owner.goto("/unote");
-  await owner.getByLabel("Page name").fill("moving");
-  await owner.getByText("Private link", { exact: true }).click();
-  await owner.getByRole("button", { name: "Open page" }).click();
-  await expect(owner).toHaveURL(/\/unote\/moving--/);
+  await oldPrivateUnote(owner, "moving", "keep this");
   const long = owner.url();
-  await owner.getByLabel("Page text").fill("keep this");
-  await expect(owner.getByText("Saved", { exact: true })).toBeVisible();
   await owner.getByRole("button", { name: "Short link + PIN" }).click();
   await owner.getByRole("dialog").getByLabel("6-digit PIN").fill("615038");
   await owner.getByRole("button", { name: "Move to short link" }).click();
@@ -1535,7 +1563,7 @@ test("a member's username is their own Unote page, with a PIN they can reset by 
   expect(write.status()).toBe(403);
   await visitor.goto("/unote");
   await visitor.getByLabel("Page name").fill("omar_sample");
-  await visitor.getByLabel("Choose a 6-digit PIN").fill("905172");
+  await visitor.getByLabel("6-digit PIN").fill("905172");
   await visitor.getByRole("button", { name: "Open page" }).click();
   await expect(visitor.getByText("only they can use it")).toBeVisible();
 

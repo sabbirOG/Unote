@@ -9,6 +9,7 @@ import { REPORT_REASONS, type FormState } from "@/lib/constants";
 import { logUser } from "../activity";
 import { getUser } from "../auth";
 import { canStillEdit, EDIT_DAYS } from "@/lib/utils";
+import { UNVERIFIED, UNVERIFIED_STATE } from "../verify";
 import { notify, notifyOnce } from "../notify";
 import { publish } from "../realtime";
 import { allow, TOO_MANY } from "../rate-limit";
@@ -43,6 +44,7 @@ export async function toggleBookmark(noteId: string, on: boolean) {
 export async function vote(target: "note" | "comment", id: string, value: number) {
   const user = await getUser();
   if (!user) return { error: "Sign in to do that." };
+  if (!user.verified) return { error: UNVERIFIED };
   if (![-1, 0, 1].includes(value)) return { error: "That vote was not understood." };
   const [comment] = target === "comment" ? await db.select().from(comments).where(eq(comments.id, Number(id) || 0)) : [];
   if (target === "comment" && !comment) return { error: "That comment was removed." };
@@ -88,6 +90,7 @@ async function refreshRating(noteId: string) {
 export async function saveReview(_: FormState, form: FormData): Promise<FormState> {
   const user = await getUser();
   if (!user) return SIGN_IN;
+  if (!user.verified) return UNVERIFIED_STATE;
   const { data, error } = parse(z.object({
     noteId: z.uuid(),
     rating: z.preprocess(Number, z.number("Choose a star rating").int().min(1, "Choose a star rating").max(5)),
@@ -124,6 +127,7 @@ export async function deleteReview(_: FormState, form: FormData): Promise<FormSt
 export async function addComment(_: FormState, form: FormData): Promise<FormState> {
   const user = await getUser();
   if (!user) return SIGN_IN;
+  if (!user.verified) return UNVERIFIED_STATE;
   const { data, error } = parse(z.object({
     noteId: z.uuid(),
     body: z.string().trim().min(2, "Write a little more").max(1000),
@@ -156,6 +160,7 @@ export async function addComment(_: FormState, form: FormData): Promise<FormStat
 export async function editComment(_: FormState, form: FormData): Promise<FormState> {
   const user = await getUser();
   if (!user) return SIGN_IN;
+  if (!user.verified) return UNVERIFIED_STATE;
   const { data, error } = parse(z.object({
     commentId: z.preprocess((v) => Number(v), z.number().int().positive()),
     body: z.string().trim().min(2, "Write a little more").max(1000),
@@ -188,6 +193,7 @@ export async function deleteComment(_: FormState, form: FormData): Promise<FormS
 export async function reportContent(_: FormState, form: FormData): Promise<FormState> {
   const user = await getUser();
   if (!user) return SIGN_IN;
+  if (!user.verified) return UNVERIFIED_STATE;
   const { data, error } = parse(z.object({
     noteId: z.uuid(),
     commentId: z.preprocess((v) => (v ? Number(v) : null), z.number().int().positive().nullable()),

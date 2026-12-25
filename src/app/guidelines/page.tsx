@@ -76,7 +76,7 @@ const sections: PolicySection[] = [
     <ul>
       <li>Remove names, student numbers, phone numbers, grades and signatures from files before you upload them.</li>
       <li>Do not share photos, messages or personal details of others without their agreement.</li>
-      <li>Never put passwords, bank details or anything private on a Unote page. Anyone with the address can read and change it.</li>
+      <li>Never put passwords, bank details or anything private on a Unote page. Anyone who can open it can read and change it.</li>
       <li>Do not wipe or spoil a Unote page that others are using.</li>
     </ul>
     <p>If someone is in immediate danger, contact your local emergency service first. In Bangladesh, call 999.</p>

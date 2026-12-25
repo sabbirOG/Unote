@@ -25,7 +25,7 @@ afterAll(async () => {
 
 it("covers every table", () => {
   const all = Object.values(schema).filter((t) => is(t, PgTable)).map((t) => getTableName(t as PgTable));
-  expect([...BACKUP_TABLES, "sessions", "password_resets", "pin_resets", "rate_limits"].sort()).toEqual(all.sort());
+  expect([...BACKUP_TABLES, "sessions", "password_resets", "pin_resets", "email_verifications", "rate_limits"].sort()).toEqual(all.sort());
 });
 
 it("restores what was backed up", async () => {
@@ -54,7 +54,9 @@ it("restores what was backed up", async () => {
   // A copy made before a column existed still loads, with that column's default.
   const old = JSON.parse(gunzipSync(backup).toString("utf8"));
   for (const note of old.tables.notes) delete note.down_count;
+  for (const member of old.tables.users) delete member.email_verified_at;
   await emptyDatabase();
   await restoreBackup(gzipSync(JSON.stringify(old)));
   expect((await db.select().from(schema.notes))[0].downCount).toBe(0);
+  expect((await db.select().from(schema.users))[0].emailVerifiedAt).toEqual(user.createdAt);
 }, 60_000);

@@ -7,7 +7,7 @@ import { db, schema } from "@/db";
 import { getUser } from "@/server/auth";
 import { RecentPages, StartForm } from "./start";
 
-export const metadata: Metadata = { title: "Unote", description: "Text that follows you to every device, on a short link with a PIN, a private link or a public name. No account needed.", alternates: { canonical: "/unote" } };
+export const metadata: Metadata = { title: "Unote", description: "Text that follows you to every device, on a short link that opens with your PIN. No account needed.", alternates: { canonical: "/unote" } };
 
 export default async function UnoteHome() {
   const me = await getUser();

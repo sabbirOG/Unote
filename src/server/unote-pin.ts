@@ -69,6 +69,7 @@ export async function forgetTries(slug: string) {
   for (const key of await tries(slug)) await db.delete(rateLimits).where(eq(rateLimits.key, key));
 }
 
+export const WRONG_PIN = "That PIN is not right.";
 /** Opens a page with its PIN. Null on success, otherwise what went wrong. */
 export async function tryPin(slug: string, pin: string): Promise<string | null> {
   const [row] = await db.select({ pin: pads.pin }).from(pads).where(eq(pads.slug, slug));
@@ -77,7 +78,7 @@ export async function tryPin(slug: string, pin: string): Promise<string | null> 
   // The second limit covers the page as a whole: a million PINs would take years, from any number of places.
   const [here, anywhere] = await tries(slug);
   if (!(await allow(here, 8, 900)) || !(await allow(anywhere, 40, 3600))) return "Too many wrong tries. Wait a while and try again.";
-  if (!(await verifyPassword(pin, row.pin))) return "That PIN is not right.";
+  if (!(await verifyPassword(pin, row.pin))) return WRONG_PIN;
   for (const key of [here, anywhere]) await db.update(rateLimits).set({ count: sql`greatest(${rateLimits.count} - 1, 0)` }).where(eq(rateLimits.key, key));
   await remember(slug, row.pin);
   return null;

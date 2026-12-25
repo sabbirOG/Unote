@@ -16,6 +16,7 @@ import { resolvePeople, tellPeople } from "../people";
 import { allow, TOO_MANY } from "../rate-limit";
 import { announce } from "../seo";
 import { getSettings } from "../settings";
+import { UNVERIFIED_STATE } from "../verify";
 import { previewKey, storage } from "../storage";
 import { joinUniversity, universityExists } from "../universities";
 import { go, parse } from "./shared";
@@ -75,6 +76,7 @@ const TOO_MANY_SUBJECTS = "You have added many subjects today. Choose one from t
 export async function createNote(_: FormState, form: FormData): Promise<FormState> {
   const user = await getUser();
   if (!user) return { error: "Your session has expired. Sign in again." };
+  if (!user.verified) return UNVERIFIED_STATE;
   const { data, error } = parse(metadata.extend({
     fileKey: z.string("Attach a file").min(1, "Attach a file"),
     fileName: z.string().min(1).max(200),
@@ -142,6 +144,7 @@ export async function createNote(_: FormState, form: FormData): Promise<FormStat
 export async function updateNote(_: FormState, form: FormData): Promise<FormState> {
   const user = await getUser();
   if (!user) return { error: "Your session has expired. Sign in again." };
+  if (!user.verified) return UNVERIFIED_STATE;
   const { data, error } = parse(metadata.extend({ id: z.uuid() }), form);
   if (error) return error;
   const [note] = await db.select().from(notes).where(eq(notes.id, data.id));

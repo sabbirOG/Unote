@@ -28,7 +28,7 @@ const sections: PolicySection[] = [
     <ul>
       <li><strong>Library.</strong> Study material uploaded by members. New uploads normally wait for a moderator before others can see them.</li>
       <li><strong>Notebook.</strong> Pages you write, draw or type on. An unpublished notebook is kept only in your own browser. If you clear the browser’s data or change device, it is gone, so download what matters.</li>
-      <li><strong>Unote.</strong> Shared pages of text at an address you choose. Anyone who has or guesses the address can read, change or erase the page, unless it has a PIN, which they then need too.</li>
+      <li><strong>Unote.</strong> Shared pages of text at an address you choose, opened with a PIN. Anyone with the PIN can read, change or erase the page. Older pages without a PIN are open to anyone who has or guesses the address.</li>
     </ul>
     <p>The site is free to use at the moment. If we ever add something you pay for, we will show the price and its terms before you decide.</p>
     <p>We may add, change or remove features. We try to keep the site running, but we do not promise that it will always be available.</p>
@@ -129,7 +129,7 @@ export default function Terms() {
       short={[
         "What you upload stays yours. You let us show it, and let others use it to study.",
         "Share only what you made or have permission to share.",
-        "Published resources and notebooks are public. Anyone with a Unote address can change that page.",
+        "Published resources and notebooks are public. Anyone with a Unote page's PIN can change that page.",
         "We can remove content and suspend accounts that break the rules.",
         "Notes are written by students and can contain mistakes, so check what matters.",
       ]} />

@@ -10,12 +10,14 @@ import { isBlank, MAX_NOTEBOOK_BYTES, pagesSchema } from "@/lib/notebook";
 import { logUser } from "../activity";
 import { getUser } from "../auth";
 import { allow } from "../rate-limit";
+import { UNVERIFIED } from "../verify";
 
 const { notebooks, adminActivities } = schema;
 
 export async function publishNotebook(id: string | null, title: string, json: string): Promise<{ id: string } | { error: string }> {
   const user = await getUser();
   if (!user) return { error: "Log in to publish." };
+  if (!user.verified) return { error: UNVERIFIED };
   const name = z.string().trim().min(3).max(120).safeParse(title);
   if (!name.success) return { error: "Give your notebook a title of at least 3 characters." };
   if (typeof json !== "string" || Buffer.byteLength(json) > MAX_NOTEBOOK_BYTES) return { error: "This notebook is too large to publish. Download it, or split it in two." };

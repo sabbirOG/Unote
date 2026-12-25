@@ -1,34 +1,26 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { db, schema } from "@/db";
 import type { FormState } from "@/lib/constants";
-import { cleanName, KEY_LENGTH, pinProblem, privateSlug, shortName } from "@/lib/unote";
-import { randomId } from "@/server/crypto";
+import { pinProblem, shortName } from "@/lib/unote";
 import { allow, clientIp, TOO_MANY } from "@/server/rate-limit";
-import { claimOwner } from "@/server/unote-owner";
-import { makePinned } from "@/server/unote-pin";
+import { accessTo, makePinned, tryPin, WRONG_PIN } from "@/server/unote-pin";
 
+/** Makes a page, or opens the one that has this name if the PIN is right. */
 export async function openShare(_: FormState, form: FormData): Promise<FormState> {
-  const name = String(form.get("name") ?? "");
-  const open = shortName(name);
-  const access = form.get("access");
-  if (access !== "private" && open.length < 2) return { error: "Use at least 2 letters or numbers in the name." };
-  if (access === "public") redirect(`/unote/${open}`);
-  const allowed = await allow(`unote-new:${await clientIp()}`, 120, 600);
-
-  if (access === "pin") {
-    const pin = String(form.get("pin") ?? "");
-    const problem = pinProblem(pin);
-    if (problem) return { error: problem };
-    if (!allowed) return { error: TOO_MANY };
-    const refused = await makePinned(open, pin);
-    if (refused) return { error: refused };
-    redirect(`/unote/${open}`);
+  const name = shortName(String(form.get("name") ?? ""));
+  const pin = String(form.get("pin") ?? "").trim();
+  if (name.length < 2) return { error: "Use at least 2 letters or numbers in the name." };
+  const page = await accessTo(name);
+  if (page.exists) {
+    const refused = page.open ? null : await tryPin(name, pin);
+    if (refused) return { error: refused === WRONG_PIN ? `“${name}” is already used, and that is not its PIN. To make a new page, choose another name.` : refused };
+    redirect(`/unote/${name}`);
   }
-
-  const slug = privateSlug(cleanName(name), randomId(KEY_LENGTH));
-  // Saved at once, so it belongs to its maker even if a friend types in it first.
-  if (allowed) await db.insert(schema.pads).values({ slug, content: "", revision: 1, owner: await claimOwner() }).onConflictDoNothing();
-  redirect(`/unote/${slug}`);
+  const problem = pinProblem(pin);
+  if (problem) return { error: problem };
+  if (!(await allow(`unote-new:${await clientIp()}`, 120, 600))) return { error: TOO_MANY };
+  const refused = await makePinned(name, pin);
+  if (refused) return { error: refused };
+  redirect(`/unote/${name}`);
 }
