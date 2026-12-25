@@ -16,11 +16,11 @@ const PRIVATE = /--[a-z0-9]{16}$/;
 export const isPrivate = (slug: string) => PRIVATE.test(slug);
 /** The name without its key, for showing on screen. */
 export const pageName = (slug: string) => slug.replace(PRIVATE, "");
-/** A typed name as it appears in an address. Never ends up looking like a private one by accident. */
-export const cleanName = (raw: string) => raw.toLowerCase().replace(/[^a-z0-9_]+/g, "-").replace(/^[-_]+|[-_]+$/g, "");
-export const privateSlug = (name: string, key: string) => `${cleanName(pageName(name)).slice(0, 30).replace(/[-_]+$/, "") || "note"}--${key}`;
+/** A typed name as it appears in an address. Never ends up looking like a private one by accident. Underscores stay, as usernames may start or end with them. */
+export const cleanName = (raw: string) => raw.toLowerCase().replace(/[^a-z0-9_]+/g, "-").replace(/^-+|-+$/g, "");
+export const privateSlug = (name: string, key: string) => `${cleanName(pageName(name)).slice(0, 30).replace(/^[-_]+|[-_]+$/g, "") || "note"}--${key}`;
 /** The address of a page that is opened by name alone. */
-export const shortName = (raw: string) => cleanName(raw).slice(0, 49).replace(/[-_]+$/, "");
+export const shortName = (raw: string) => cleanName(raw).slice(0, 49).replace(/-+$/, "");
 
 export const PIN_FIELD = { inputMode: "numeric", pattern: "[0-9]{6}", minLength: 6, maxLength: 6, required: true, autoComplete: "off", title: "Six digits" } as const;
 /** Why a PIN will not do, or null. The ones people try first are refused. */

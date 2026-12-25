@@ -2,9 +2,10 @@ import { cookies } from "next/headers";
 import { newToken, sha256 } from "./crypto";
 
 // Visitors may vote without an account; this cookie is what makes it one vote for each device.
+// It also marks a device its member has logged in on, which strangers guessing passwords cannot lock out.
 const COOKIE = "device";
 
-/** The stored form of this device's token, or null if it has never voted or reported. */
+/** The stored form of this device's token, or null if it has never voted, reported or logged in. */
 export async function deviceHash() {
   const token = (await cookies()).get(COOKIE)?.value;
   return token ? sha256(token) : null;

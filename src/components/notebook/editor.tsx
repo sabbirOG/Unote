@@ -50,8 +50,10 @@ type Active = { id: number; type: string; lastY: number; scroll?: boolean; strok
 const HOLD_MS = 400;
 const LOCKED = "This is locked in place. Select it and press Unlock first.";
 
-export function NotebookEditor({ id, initialTitle = "", initialPages = [[]], signedIn }: {
+export function NotebookEditor({ id, initialTitle = "", initialPages = [[]], version = 0, signedIn }: {
   id: string | null; initialTitle?: string; initialPages?: NotebookPage[]; signedIn: boolean;
+  /** When it was last published, to notice changes made from another device. */
+  version?: number;
 }) {
   const router = useRouter();
   const [title, setTitle] = useState(initialTitle);
@@ -67,8 +69,12 @@ export function NotebookEditor({ id, initialTitle = "", initialPages = [[]], sig
   const [writing, setWriting] = useState<Writing | null>(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState(id !== null);
+  const [loaded, setLoaded] = useState(false);
   const [dirty, setDirty] = useState(false);
+  /** Changes to a published notebook that were left here earlier and are back on the page. */
+  const [restored, setRestored] = useState(false);
+  /** The published version these changes began from. */
+  const base = useRef(version);
   const [width, setWidth] = useState(0);
   const [caret, setCaret] = useState(0);
   const [selected, setSelected] = useState<number[]>([]);
@@ -125,38 +131,72 @@ export function NotebookEditor({ id, initialTitle = "", initialPages = [[]], sig
     setStyle((s) => ({ ...s, size: 42 }));
   }, [measured]);
 
-  // A new notebook is kept on this device until it is published, so a refresh or a login does not lose it.
+  // What is not published yet is kept on this device, so a refresh, a link or a login does not lose it.
+  const draftKey = id === null ? DRAFT : `${DRAFT}:${id}`;
   useEffect(() => {
-    if (id !== null) return;
     try {
-      const draft = JSON.parse(localStorage.getItem(DRAFT) ?? "null");
+      const draft = JSON.parse(localStorage.getItem(draftKey) ?? "null");
       const parsed = pagesSchema.safeParse(draft?.pages);
       if (parsed.success) {
         setPages(parsed.data);
         setTitle(String(draft.title ?? ""));
+        if (id !== null) {
+          setDirty(true);
+          setRestored(true);
+          base.current = Number(draft.version);
+        }
       }
     } catch { /* A damaged draft is ignored. */ }
     setLoaded(true);
-  }, [id]);
+  }, [id, draftKey]);
 
+  useEffect(() => { if (!restored) base.current = version; }, [restored, version]);
+
+  const latest = useRef({ title, pages });
+  /** Keeps everything, words still being typed included. False when this device has no room for it. */
+  const keep = useRef<() => boolean>(() => true);
   useEffect(() => {
-    if (id !== null || !loaded) return;
-    const timer = setTimeout(() => {
+    latest.current = { title, pages };
+    keep.current = () => {
+      const now = written();
+      if (!loaded || (id !== null && !dirty && now === pages)) return true;
       try {
-        localStorage.setItem(DRAFT, JSON.stringify({ title, pages }));
+        localStorage.setItem(draftKey, JSON.stringify({ title, pages: now, version: base.current }));
+        return true;
       } catch {
         setStatus("This device is out of space. Download your notes to keep them.");
+        return false;
       }
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [id, loaded, title, pages]);
-
+    };
+  });
   useEffect(() => {
-    if (id === null || !dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    const timer = setTimeout(() => keep.current(), 300);
+    return () => clearTimeout(timer);
+  }, [loaded, title, pages, writing]);
+  useEffect(() => {
+    const leaving = () => void keep.current();
+    const warn = (e: BeforeUnloadEvent) => { if (!keep.current()) e.preventDefault(); };
+    window.addEventListener("pagehide", leaving);
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [id, dirty]);
+    return () => {
+      window.removeEventListener("pagehide", leaving);
+      window.removeEventListener("beforeunload", warn);
+      leaving();
+    };
+  }, []);
+
+  function discard() {
+    localStorage.removeItem(draftKey);
+    history.current = { past: [], future: [] };
+    setWriting(null);
+    setSelected([]);
+    setIndex(0);
+    setPages(initialPages);
+    setTitle(initialTitle);
+    setDirty(false);
+    setRestored(false);
+    setStatus("");
+  }
 
   function commit(next: NotebookPage[]) {
     history.current.past = [...history.current.past.slice(-60), pages];
@@ -305,16 +345,22 @@ export function NotebookEditor({ id, initialTitle = "", initialPages = [[]], sig
     };
   }, []);
 
-  /** Puts whatever is being typed onto the page. Returns the pages including it. */
-  function finishWriting(): NotebookPage[] {
+  /** The pages with whatever is being typed on them, or the same pages when that changes nothing. */
+  function written(): NotebookPage[] {
     if (!writing) return pages;
     const { at, ...item } = writing;
-    setWriting(null);
+    const put = (items: NotebookPage) => pages.map((p, i) => (i === index ? items : p));
     const text = item.text.trimEnd();
-    if (!text) return at === null ? pages : setPage(page.filter((_, i) => i !== at));
+    if (!text) return at === null ? pages : put(page.filter((_, i) => i !== at));
     const done = { ...item, text } as Item;
-    if (at === null) return setPage([...page, done]);
-    return JSON.stringify(done) === JSON.stringify(page[at]) ? pages : setPage(page.map((v, i) => (i === at ? done : v)));
+    if (at === null) return put([...page, done]);
+    return JSON.stringify(done) === JSON.stringify(page[at]) ? pages : put(page.map((v, i) => (i === at ? done : v)));
+  }
+  /** Puts whatever is being typed onto the page. Returns the pages including it. */
+  function finishWriting(): NotebookPage[] {
+    const all = written();
+    if (writing) setWriting(null);
+    return all === pages ? pages : commit(all);
   }
 
   /** Style buttons change what is being typed now as well as what is typed next. */
@@ -584,26 +630,33 @@ export function NotebookEditor({ id, initialTitle = "", initialPages = [[]], sig
   }
 
   async function publish() {
+    if (busy) return;
     const all = finishWriting();
     setBusy(true);
     setStatus("");
     try {
       const result = await publishNotebook(id, title, JSON.stringify(all));
-      if ("error" in result) return setStatus(result.error);
-      setDirty(false);
-      if (id === null) {
-        localStorage.removeItem(DRAFT);
+      if ("error" in result) setStatus(result.error);
+      else if (id === null) {
+        localStorage.removeItem(draftKey);
         setLoaded(false);
         router.push(`/notebook/${result.id}`);
+        // The button stays off until the new page opens, as pressing it again would publish a second copy.
+        return;
       } else {
+        // Anything drawn while this was on its way still waits to be published.
+        if (latest.current.pages === all && latest.current.title === title) {
+          localStorage.removeItem(draftKey);
+          setDirty(false);
+          setRestored(false);
+        }
         setStatus("Published.");
         router.refresh();
       }
     } catch {
       setStatus("Could not publish. Check your connection and try again.");
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }
 
   function insertPage(make: (current: NotebookPage) => NotebookPage) {
@@ -639,6 +692,12 @@ export function NotebookEditor({ id, initialTitle = "", initialPages = [[]], sig
 
   return (
     <div className="space-y-3">
+      {restored && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-2xl bg-brand-soft px-4 py-2.5 text-sm">
+          <p className="min-w-0 flex-1 basis-56">{`Your unpublished changes were kept on this device. ${base.current === version ? "Press Update to publish them." : "This notebook has been updated from somewhere else since, and pressing Update replaces that."}`}</p>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={discard}>Discard changes</button>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <input value={title} onChange={(e) => { setTitle(e.target.value); setDirty(true); }} className="field min-w-0 flex-1 basis-56" placeholder="Notebook title" aria-label="Notebook title" maxLength={120} />
         <button type="button" className="btn btn-secondary" disabled={empty} onClick={() => void downloadPdf(finishWriting(), title)}><FileDown className="size-4" />PDF</button>
@@ -664,7 +723,7 @@ export function NotebookEditor({ id, initialTitle = "", initialPages = [[]], sig
             : icon("Clear page", Trash2, () => { setWriting(null); setPage(page.filter((i) => i.k === "p" || isLocked(i))); }, blank)}
           <span className="mx-1 h-6 w-px bg-line" aria-hidden />
           <Picker label="Paper" value={paperOf(page)} onChange={setPaper} width="w-44" options={PAPERS.map((p) => ({ value: p, label: `${PAPER_NAMES[p]} paper` }))} />
-          <label className="flex items-center gap-1.5 text-sm text-muted"><input type="checkbox" className="accent-ink" checked={finger} onChange={(e) => setFinger(e.target.checked)} />Draw with finger</label>
+          <label className="flex items-center gap-1.5 text-sm text-muted"><input type="checkbox" className="size-4 shrink-0 accent-ink" checked={finger} onChange={(e) => setFinger(e.target.checked)} />Draw with finger</label>
         </div>
 
         <div className="flex min-h-11 flex-wrap items-center gap-1.5 border-t border-line pt-2">

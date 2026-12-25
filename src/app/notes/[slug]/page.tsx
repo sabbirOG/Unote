@@ -1,6 +1,7 @@
+import { headers } from "next/headers";
 import { unionAll } from "drizzle-orm/pg-core";
 import { deviceHash } from "@/server/device";
-import { and, desc, eq, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { Download, Eye, FileText, Pencil, Trash2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -25,16 +26,19 @@ import { Avatar, Stars, StatusBadge } from "@/components/ui";
 import { db, schema } from "@/db";
 import { FILE_TYPES } from "@/lib/constants";
 import { courseSlug, noteJsonLd, noteTitle, pageMeta } from "@/lib/seo";
-import { formatBytes, formatDate, plural, canStillEdit } from "@/lib/utils";
+import { cn, formatBytes, formatDate, plural, canStillEdit } from "@/lib/utils";
 import { addComment, deleteComment, deleteReview, saveReview } from "@/server/actions/community";
 import { deleteNote } from "@/server/actions/notes";
 import { getUser } from "@/server/auth";
 import { canView, getNoteBySlug, selectCards } from "@/server/queries";
+import { allow, clientIp } from "@/server/rate-limit";
+import { sha256 } from "@/server/crypto";
 import { getSettings } from "@/server/settings";
 import { storage } from "@/server/storage";
 
-const { notes, reviews, comments, commentVotes, guestVotes, profiles, likes, bookmarks } = schema;
+const { notes, reviews, comments, commentVotes, guestVotes, profiles, likes, bookmarks, users } = schema;
 type Props = { params: Promise<{ slug: string }> };
+const TEXT_PREVIEW = 20_000;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const row = await getNoteBySlug((await params).slug);
@@ -56,7 +60,11 @@ export default async function NotePage({ params }: Props) {
   const signInToDownload = mustSignIn || (!user && settings.downloadNeedsAccount);
 
   if (approved && !isOwner) {
-    after(() => db.update(notes).set({ viewCount: sql`${notes.viewCount} + 1` }).where(eq(notes.id, note.id)));
+    // The page is also drawn again after each vote, save and new comment. One reader is one view an hour.
+    const reader = user?.id ?? sha256(`${await clientIp()} ${(await headers()).get("user-agent")}`);
+    after(async () => {
+      if (await allow(`view:${note.id}:${reader}`, 1, 3600)) await db.update(notes).set({ viewCount: sql`${notes.viewCount} + 1` }).where(eq(notes.id, note.id));
+    });
   }
 
   const [reviewList, commentList, liked, saved, related, text] = await Promise.all([
@@ -77,7 +85,7 @@ export default async function NotePage({ params }: Props) {
       // Same course first, then same subject, then the rest of the university.
       .orderBy(sql`(case when ${notes.courseCode} <> '' and ${notes.courseCode} = ${note.courseCode} then 2 else 0 end) + (case when ${notes.subjectId} = ${note.subjectId} then 1 else 0 end) desc`, desc(notes.downloadCount)).limit(3),
     (note.fileExt === "txt" || note.fileExt === "md") && !mustSignIn
-      ? storage().read(note.fileKey).then((b) => b.toString("utf8").slice(0, 20_000), () => null)
+      ? storage().read(note.fileKey).then((b) => b.toString("utf8"), () => null)
       : null,
   ]);
 
@@ -94,14 +102,22 @@ export default async function NotePage({ params }: Props) {
     ["Uploaded", formatDate(note.createdAt)],
   ];
 
+  // Suspended members have no page to link to.
+  const named = [note.ownerId, ...reviewList.map((r) => r.userId), ...commentList.map((c) => c.userId), ...note.people.flatMap((p) => p.userId ?? [])];
+  const suspended = new Set((await db.select({ id: users.id }).from(users).where(and(inArray(users.id, named), ne(users.status, "active")))).map((u) => u.id));
+  const profile = (userId: string, username: string, className: string, children: React.ReactNode) =>
+    suspended.has(userId) ? <span className={className}>{children}</span> : <Link href={`/u/${username}`} className={className}>{children}</Link>;
+
   const [people, followed] = await Promise.all([withUsernames(note.people), followingIds(user?.id)]);
-  // Members' and visitors' votes together. Without a vote of their own, people see this device's.
+  // Members' and visitors' votes, counted by the database. Without a vote of their own, people see this device's.
+  const up = sql<number>`(count(*) filter (where value = 1))::int`.as("up");
+  const down = sql<number>`(count(*) filter (where value = -1))::int`.as("down");
   const [cast, device] = await Promise.all([
     unionAll(
-      db.select({ id: commentVotes.commentId, value: commentVotes.value, userId: sql<string | null>`${commentVotes.userId}::text`.as("voter") })
-        .from(commentVotes).innerJoin(comments, eq(comments.id, commentVotes.commentId)).where(eq(comments.noteId, note.id)),
-      db.select({ id: sql<number>`${guestVotes.commentId}`.as("comment_id"), value: guestVotes.value, userId: sql<string | null>`null::text`.as("voter") })
-        .from(guestVotes).innerJoin(comments, eq(comments.id, guestVotes.commentId)).where(eq(comments.noteId, note.id)),
+      db.select({ id: commentVotes.commentId, up, down, mine: sql<number | null>`max(value) filter (where ${commentVotes.userId} = ${user?.id ?? null}::uuid)`.as("mine") })
+        .from(commentVotes).innerJoin(comments, eq(comments.id, commentVotes.commentId)).where(eq(comments.noteId, note.id)).groupBy(commentVotes.commentId),
+      db.select({ id: sql<number>`${guestVotes.commentId}`.as("comment_id"), up, down, mine: sql<number | null>`null::int`.as("mine") })
+        .from(guestVotes).innerJoin(comments, eq(comments.id, guestVotes.commentId)).where(eq(comments.noteId, note.id)).groupBy(guestVotes.commentId),
     ),
     deviceHash(),
   ]);
@@ -109,10 +125,9 @@ export default async function NotePage({ params }: Props) {
     .leftJoin(comments, eq(comments.id, guestVotes.commentId)).where(and(eq(guestVotes.device, device), or(eq(guestVotes.noteId, note.id), eq(comments.noteId, note.id)))) : [];
   const tallies = new Map(commentList.map((c) => {
     const votes = cast.filter((t) => t.id === c.id);
-    const own = user && votes.find((t) => t.userId === user.id);
     return [c.id, {
-      up: votes.filter((t) => t.value === 1).length, down: votes.filter((t) => t.value === -1).length,
-      mine: own ? own.value : guestVoted.find((g) => g.commentId === c.id)?.value ?? 0,
+      up: votes.reduce((n, t) => n + t.up, 0), down: votes.reduce((n, t) => n + t.down, 0),
+      mine: votes.find((t) => t.mine !== null)?.mine ?? guestVoted.find((g) => g.commentId === c.id)?.value ?? 0,
     }];
   }));
 
@@ -124,7 +139,7 @@ export default async function NotePage({ params }: Props) {
     <div className="flex gap-3">
       <Avatar name={c.name} />
       <div className="min-w-0 flex-1">
-        <p className="text-sm"><Link href={`/u/${c.username}`} className="font-semibold">{c.name}</Link> <span className="text-muted">· {formatDate(c.createdAt)}{c.editedAt && " · edited"}</span></p>
+        <p className="text-sm">{profile(c.userId, c.username, "font-semibold", c.name)} <span className="text-muted">· {formatDate(c.createdAt)}{c.editedAt && " · edited"}</span></p>
         <CommentBody noteId={note.id} id={c.id} name={c.name} body={c.body} canReply={Boolean(user)} canEdit={c.userId === user?.id && canStillEdit(c.createdAt)}
           votes={<Votes target="comment" id={c.id} tally={tallies.get(c.id) ?? { up: 0, down: 0, mine: 0 }} />} />
       </div>
@@ -151,10 +166,9 @@ export default async function NotePage({ params }: Props) {
       <header className="panel px-5 py-10 text-center sm:py-14">
         <h1 className="mx-auto max-w-4xl text-3xl font-semibold break-words sm:text-5xl">{note.title}</h1>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm text-muted">
-          <Link href={`/u/${author.username}`} className="flex items-center gap-2 font-medium text-ink hover:text-brand">
-            <Avatar name={author.displayName} className="size-7" />{author.displayName}
-          </Link>
-          {!isOwner && <FollowButton username={author.username} name={author.displayName} following={followed.has(note.ownerId)} signedIn={Boolean(user)} small />}
+          {profile(note.ownerId, author.username, cn("flex max-w-full items-center gap-2 font-medium text-ink", !suspended.has(note.ownerId) && "hover:text-brand"),
+            <><Avatar name={author.displayName} className="size-7" /><span className="min-w-0">{author.displayName}</span></>)}
+          {!isOwner && !suspended.has(note.ownerId) && <FollowButton username={author.username} name={author.displayName} following={followed.has(note.ownerId)} signedIn={Boolean(user)} small />}
           <span className="flex items-center gap-1.5"><Stars value={rating} />{note.ratingCount ? `${rating.toFixed(1)} (${note.ratingCount})` : "No ratings yet"}</span>
           <span className="flex items-center gap-1"><Download className="size-4" />{plural(note.downloadCount, "download")}</span>
           <span className="flex items-center gap-1"><Eye className="size-4" />{plural(note.viewCount, "view")}</span>
@@ -187,9 +201,9 @@ export default async function NotePage({ params }: Props) {
             {mustSignIn ? (
               <div className="card p-10 text-center text-sm text-muted">Log in to preview this resource.</div>
             ) : note.fileExt === "pdf" ? (
-              <PdfViewer url={`${fileUrl}?preview=1`} size={note.fileSize} preview={`/api/notes/${note.id}/preview`} canSavePreview={isOwner || user?.role === "admin"} />
+              <PdfViewer url={`${fileUrl}?preview=1`} size={note.fileSize} preview={`/api/notes/${note.id}/preview`} canSavePreview={user?.role === "admin" || (isOwner && !approved)} />
             ) : text !== null ? (
-              <pre className="card max-h-[75vh] overflow-auto p-5 font-mono text-sm leading-6 whitespace-pre-wrap">{text}</pre>
+              <pre className="card max-h-[75vh] overflow-auto p-5 font-mono text-sm leading-6 wrap-break-word whitespace-pre-wrap">{text.slice(0, TEXT_PREVIEW)}</pre>
             ) : (
               <div className="card p-10 text-center">
                 <FileText className="mx-auto size-8 text-brand" />
@@ -197,6 +211,7 @@ export default async function NotePage({ params }: Props) {
                 <p className="mt-1 text-sm text-muted">{FILE_TYPES[note.fileExt]?.label} files have no in-browser preview. {signInToDownload ? "Log in and download it to open it." : "Download to open it."}</p>
               </div>
             )}
+            {text && text.length > TEXT_PREVIEW && <p className="mt-2 text-sm text-muted">Only the start of this file is shown. {signInToDownload ? "Log in and download it" : "Download it"} to read the rest.</p>}
           </section>
 
           <section>
@@ -205,7 +220,7 @@ export default async function NotePage({ params }: Props) {
             {note.keywords && (
               <ul className="mt-4 flex flex-wrap gap-2" aria-label="Keywords">
                 {note.keywords.split(",").map((k) => k.trim()).filter(Boolean).map((k, i) => (
-                  <li key={i}><Link className="chip hover:text-brand" href={`/notes?q=${encodeURIComponent(k)}`}>#{k}</Link></li>
+                  <li key={i}><Link className="chip wrap-anywhere hover:text-brand" href={`/notes?q=${encodeURIComponent(k)}`}>#{k}</Link></li>
                 ))}
               </ul>
             )}
@@ -216,7 +231,7 @@ export default async function NotePage({ params }: Props) {
               <section aria-labelledby="reviews">
                 <h2 id="reviews" className="text-xl font-semibold">Reviews ({note.ratingCount})</h2>
                 {user && !isOwner && (
-                  <ActionForm action={saveReview} className="card mt-3 space-y-3 p-4">
+                  <ActionForm key={mine?.id} action={saveReview} className="card mt-3 space-y-3 p-4">
                     <input type="hidden" name="noteId" value={note.id} />
                     <div><RatingInput initial={mine?.rating} /><FieldError name="rating" /></div>
                     <Field as="textarea" label="Review" name="body" rows={2} maxLength={1000} defaultValue={mine?.body} optional />
@@ -230,7 +245,7 @@ export default async function NotePage({ params }: Props) {
                     <li key={r.id} className="flex gap-3 py-4">
                       <Avatar name={r.name} />
                       <div className="min-w-0 flex-1">
-                        <p className="flex flex-wrap items-center gap-2 text-sm"><Link href={`/u/${r.username}`} className="font-semibold">{r.name}</Link><Stars value={r.rating} /><span className="text-muted">{formatDate(r.createdAt)}</span></p>
+                        <p className="flex flex-wrap items-center gap-2 text-sm">{profile(r.userId, r.username, "min-w-0 font-semibold", r.name)}<Stars value={r.rating} /><span className="text-muted">{formatDate(r.createdAt)}</span></p>
                         {r.body && <p className="mt-1 text-sm whitespace-pre-line">{r.body}</p>}
                       </div>
                       {(r.userId === user?.id || user?.role === "admin") && (
@@ -274,7 +289,7 @@ export default async function NotePage({ params }: Props) {
             {meta.filter(([, value]) => value).map(([label, value, href]) => (
               <div key={label} className="flex justify-between gap-4 px-4 py-3 text-sm">
                 <dt className="text-muted">{label}</dt>
-                <dd className="text-right font-medium">{href ? <Link href={href} className="hover:text-brand">{value}</Link> : value}</dd>
+                <dd className="min-w-0 text-right font-medium">{href ? <Link href={href} className="hover:text-brand">{value}</Link> : value}</dd>
               </div>
             ))}
             {people.length > 0 && (
@@ -282,7 +297,7 @@ export default async function NotePage({ params }: Props) {
                 <dt className="text-muted">References</dt>
                 <dd className="min-w-0 text-right font-medium">
                   {people.map((p, i) => (
-                    <span key={p.username ?? p.name} className="break-words">{i > 0 && ", "}{p.username ? <Link href={`/u/${p.username}`} className="text-brand hover:underline">{p.name}</Link> : p.name}</span>
+                    <span key={p.username ?? p.name} className="break-words">{i > 0 && ", "}{p.username && !suspended.has(note.people[i].userId ?? "") ? <Link href={`/u/${p.username}`} className="text-brand hover:underline">{p.name}</Link> : p.name}</span>
                   ))}
                 </dd>
               </div>

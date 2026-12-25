@@ -8,6 +8,7 @@
   --color-ink: #16171d;
   --color-muted: #5a5340;
   --color-line: #f2dc9b;
+  --color-edge: #a68a45;
   --color-brand: #7a4d00;
   --color-brand-dark: #5c3a00;
   --color-brand-soft: #ffe596;
@@ -22,8 +23,8 @@
 }
 
 @layer base {
-  html { color-scheme: light; scroll-behavior: smooth; }
-  body { @apply bg-paper font-sans text-ink antialiased; }
+  html { color-scheme: light; scroll-behavior: smooth; scrollbar-color: var(--color-honey) transparent; }
+  body { @apply bg-paper font-sans wrap-break-word text-ink antialiased; }
   h1, h2, h3 { @apply font-display tracking-tight; text-wrap: balance; }
   :focus-visible { @apply outline-2 outline-offset-2 outline-brand; }
   button:not(:disabled), [role="button"], select, label[for], summary { cursor: pointer; }
@@ -40,7 +41,7 @@
   .btn-sm { @apply min-h-8 px-3 text-[0.8125rem]; }
   .panel { @apply rounded-[2rem] bg-linear-to-b from-[#ffe795] to-[#ffd450]; }
   .card { @apply rounded-2xl border border-line bg-surface; }
-  .field { @apply block w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-[0.9375rem] text-ink placeholder:text-muted/70 transition-colors hover:border-ink/25 focus:border-brand focus:outline-2 focus:outline-brand/20 aria-[invalid=true]:border-danger; }
+  .field { @apply block w-full rounded-xl border border-edge bg-surface px-3.5 py-2.5 text-[0.9375rem] text-ink placeholder:text-muted/85 transition-colors hover:border-ink/25 focus:border-brand focus:outline-2 focus:outline-brand/20 aria-[invalid=true]:border-danger; }
   .label { @apply mb-1.5 block text-sm font-semibold; }
   .chip { @apply inline-flex items-center gap-1 rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-muted; }
   .link { @apply font-semibold text-brand underline-offset-4 hover:underline; }
@@ -69,11 +70,13 @@ dialog { @apply m-auto w-[min(28rem,calc(100vw-2rem))] rounded-3xl border border
 dialog::backdrop { background: #16171d80; }
 /* The page behind the menu, or any dialog, stays where it is. The gutter stops it shifting sideways on computers. */
 html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
-dialog { overscroll-behavior: contain; }
+dialog { overscroll-behavior: contain; scrollbar-width: thin; }
 
 /* The narrow-screen menu is a dialog too, covering the whole screen. */
 dialog.sheet { @apply m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto rounded-none border-0 bg-paper p-0; }
-dialog.sheet[open] { animation: rise 0.2s ease-out; }
+dialog.sheet::backdrop { opacity: var(--shade, 1); }
+/* It opens with a swipe to the right, which some phone browsers would otherwise take as "go back". */
+@media (width < 64rem) { html { overscroll-behavior-x: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }

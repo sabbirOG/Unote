@@ -204,7 +204,9 @@ test("forgot password sends a single-use link", async ({ browser }) => {
   await page.getByLabel("Email").fill(student.email);
   await page.getByRole("button", { name: "Send reset link" }).click();
   await expect(page.getByText("a reset link is on its way")).toBeVisible();
-  const link = readFileSync(".data/e2e/outbox.log", "utf8").match(/http\S+reset-password\?token=\S+/g)!.at(-1)!;
+  const links = () => readFileSync(".data/e2e/outbox.log", "utf8").match(/http\S+reset-password\?token=\S+/g) ?? [];
+  await expect.poll(() => links().length).toBeGreaterThan(0);
+  const link = links().at(-1)!;
 
   await page.goto(link);
   await page.getByLabel("New password").fill(student.next);
@@ -839,6 +841,19 @@ test("an announcement reaches members at once, and notifications can be deleted"
   // Members cannot reach the page that sends them.
   await member.goto("/admin/announce");
   await expect(member.getByRole("button", { name: "Send to everyone" })).toHaveCount(0);
+
+  // With the site closed everywhere, a notice waits for the next visit, with its exact date and time.
+  await Promise.all([member.context().close(), other.context().close()]);
+  await send("Sent while you were away");
+  await expect(admin.getByText(/^Sent to \d+ members\.$/)).toBeVisible();
+  const sentAt = Date.now();
+  const back = await session(browser, "maya@unote.test");
+  await expect(bell(back)).toHaveAccessibleName("Notifications, 1 unread");
+  await back.goto("/dashboard/notifications");
+  const waiting = back.getByRole("main").getByRole("listitem").filter({ hasText: "Sent while you were away" });
+  await expect(waiting).toContainText(/ · [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2}\s[AP]M/);
+  const shown = (await waiting.locator("time").innerText()).split(" · ")[1].replace(/\s/g, " ");
+  expect(Math.abs(await back.evaluate((t) => new Date(t).getTime(), shown) - sentAt)).toBeLessThan(120_000);
 });
 
 test("members follow each other and hear about new uploads", async ({ browser }) => {
@@ -1129,6 +1144,74 @@ test("the side menu reaches every feature on a phone", { tag: "@apart" }, async 
   expect(await at()).toBe(before);
   await page.mouse.wheel(0, 400);
   await expect.poll(at).toBeGreaterThan(before + 200);
+});
+
+test("the side menu opens with a swipe to the right and closes with one to the left", { tag: "@apart" }, async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 700 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  watch(page);
+  const cdp = await context.newCDPSession(page);
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+  /** A slow drag, so only the distance decides. `hold` runs before the finger lifts. */
+  const swipe = async (from: [number, number], to: [number, number], hold?: () => Promise<void>) => {
+    await send("touchStart", ...from);
+    for (let i = 1; i <= 10; i++) {
+      await send("touchMove", from[0] + ((to[0] - from[0]) * i) / 10, from[1] + ((to[1] - from[1]) * i) / 10);
+      await page.waitForTimeout(30);
+    }
+    await hold?.();
+    await send("touchEnd");
+    await page.waitForTimeout(400);
+  };
+  const left = () => menu.evaluate((el) => Math.round(el.getBoundingClientRect().left));
+
+  await page.goto("/terms");
+  await page.waitForLoadState("networkidle");
+  // It follows the finger, then opens fully.
+  await swipe([100, 400], [280, 410], async () => {
+    expect(await left()).toBeGreaterThan(-230);
+    expect(await left()).toBeLessThan(-150);
+    await page.screenshot({ path: "test-results/shots/menu_swipe.png" });
+  });
+  await expect(menu).toBeVisible();
+  expect(await left()).toBe(0);
+  await page.screenshot({ path: "test-results/shots/menu_open.png" });
+  // The wrong way does nothing; the right way closes it, even over a link, without following it.
+  await swipe([100, 500], [280, 500]);
+  await expect(menu).toBeVisible();
+  const link = (await menu.getByRole("link", { name: "Library", exact: true }).boundingBox())!;
+  await swipe([link.x + 60, link.y + 15], [link.x - 120, link.y + 15]);
+  await expect(menu).toBeHidden();
+  await expect(page).toHaveURL(/\/terms$/);
+  // A short swipe springs back, a swipe to the left does nothing, and up and down still scrolls the page.
+  await swipe([100, 400], [150, 400]);
+  await expect(menu).toBeHidden();
+  await swipe([280, 400], [100, 400]);
+  await expect(menu).toBeHidden();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await swipe([180, 500], [200, 200]);
+  await expect(menu).toBeHidden();
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(150);
+  // Buttons work after swiping, and a link leaves the menu ready for next time.
+  await page.getByRole("button", { name: "Open menu" }).tap();
+  await expect.poll(left).toBe(0);
+  await menu.getByRole("link", { name: "Notebook", exact: true }).tap();
+  await expect(page).toHaveURL(/\/notebook$/);
+  await expect(menu).toBeHidden();
+  // Drawing in the notebook, or typing in a box, is never taken for a swipe.
+  await page.goto("/notebook/new");
+  await page.waitForLoadState("networkidle");
+  const sheet = (await page.getByRole("img", { name: "Page 1" }).boundingBox())!;
+  await swipe([60, sheet.y + 80], [280, sheet.y + 80]);
+  await expect(menu).toBeHidden();
+  await page.goto("/unote");
+  await page.waitForLoadState("networkidle");
+  const box = (await page.getByLabel("Page name").boundingBox())!;
+  await swipe([box.x + 20, box.y + 15], [box.x + 220, box.y + 15]);
+  await expect(menu).toBeHidden();
+  await context.close();
 });
 
 test("photos taken on a phone become a PDF resource", { tag: "@apart" }, async ({ browser }) => {
@@ -1688,6 +1771,8 @@ test("a member's username is their own Unote page, with a PIN they can reset by 
     await laptop.getByRole("button", { name: "Send reset link" }).click();
     await expect(laptop.getByText("a reset link is on its way")).toBeVisible();
   }
+  // Sent after the answer, so that its timing gives nothing away either.
+  await expect.poll(outbox).toContain("reset-pin?token=");
   expect(outbox()).not.toContain("maya@unote.test");
   const reset = outbox().match(/http\S+reset-pin\?token=\S+/g)!;
   expect(reset).toHaveLength(1);
@@ -1783,6 +1868,220 @@ test("visitors vote once per device and can report, but need an account to publi
 
   await visitor.goto("/notebook/new");
   await expect(visitor.getByRole("link", { name: "Log in to publish" })).toBeVisible();
+});
+
+test("ui: the phone menu never stays over the page", { tag: "@apart" }, async ({ browser }) => {
+  const menu = (page: Page) => page.locator("dialog.sheet");
+  const visitor = await session(browser);
+  await visitor.setViewportSize({ width: 800, height: 1180 });
+  await visitor.goto("/");
+  await visitor.getByRole("button", { name: "Open menu" }).click();
+  await expect(menu(visitor)).toHaveAttribute("open");
+  // A tablet turned sideways has the header links instead.
+  await visitor.setViewportSize({ width: 1180, height: 800 });
+  await expect(menu(visitor)).not.toHaveAttribute("open");
+  await visitor.getByRole("banner").getByRole("link", { name: "Library", exact: true }).click();
+  await expect(visitor).toHaveURL(/\/notes$/);
+
+  // Signing out on the homepage lands on the homepage.
+  const omar = await session(browser, "omar@unote.test");
+  await omar.setViewportSize({ width: 320, height: 700 });
+  await omar.goto("/");
+  await expect(omar.getByRole("button", { name: "Account menu" })).toBeInViewport({ ratio: 1 });
+  await omar.getByRole("button", { name: "Open menu" }).click();
+  await menu(omar).getByRole("button", { name: "Log out" }).click();
+  await expect(menu(omar)).not.toHaveAttribute("open");
+  await expect(omar.getByRole("button", { name: "Account menu" })).toHaveCount(0);
+});
+
+test("ui: Delete all under a filter leaves the other notifications", { tag: "@apart" }, async ({ browser }) => {
+  const omar = await session(browser, "omar@unote.test");
+  await omar.goto("/notes?q=Binary+trees");
+  await omar.locator("article h3 a").first().click();
+  await omar.getByLabel("Add a comment").fill("Is the second page complete?");
+  await omar.getByRole("button", { name: "Post comment" }).click();
+  await expect(omar.getByText("Is the second page complete?")).toBeVisible();
+  await omar.goto("/u/maya_sample");
+  await omar.getByRole("button", { name: "Follow Maya Sample" }).click();
+  await expect(omar.getByRole("button", { name: "Following Maya Sample" })).toBeEnabled();
+
+  const maya = await session(browser, "maya@unote.test");
+  await maya.goto("/dashboard/notifications");
+  const main = maya.getByRole("main");
+  const followed = main.getByRole("link", { name: /Omar Sample started following you/ });
+  await main.getByRole("button", { name: /^Comments/ }).click();
+  await expect(main.getByRole("listitem").first()).toBeVisible();
+  await main.getByRole("button", { name: "Delete all comments" }).click();
+  await main.getByRole("button", { name: "Press again to delete all comments" }).click();
+  await expect(main.getByRole("listitem")).toHaveCount(0);
+  await maya.reload();
+  await expect(followed.first()).toBeVisible();
+  await expect(main.getByRole("link", { name: /commented on/ })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Delete all", exact: true })).toBeVisible();
+});
+
+test("ui: a notebook keeps unfinished work and publishes once", { tag: "@apart" }, async ({ browser }) => {
+  const page = await session(browser, "maya@unote.test");
+  await page.goto("/notebook/new");
+  const sheet = page.getByRole("img", { name: "Page 1" });
+  const type = async (y: number, text: string) => {
+    await page.getByRole("button", { name: "Type text" }).click();
+    await sheet.click({ position: { x: 80, y } });
+    await page.getByLabel("Text on page").fill(text);
+  };
+  const library = page.getByRole("banner").getByRole("link", { name: "Library", exact: true });
+  const draft = () => page.evaluate(() => localStorage.getItem("notebook:draft") ?? "");
+  await type(120, "Still being typed");
+  await page.reload();
+  expect(await draft()).toContain("Still being typed");
+  await type(320, "Left by a link");
+  await library.click();
+  await expect(page).toHaveURL(/\/notes$/);
+  await expect.poll(draft).toContain("Left by a link");
+  await page.goBack();
+
+  // The page that opens after publishing is slow, and the button stays off meanwhile.
+  await page.getByLabel("Notebook title").fill("Published only once");
+  await page.route(/\/notebook\/[0-9a-f-]{36}/, async (route) => { await new Promise((done) => setTimeout(done, 1500)); await route.continue(); });
+  await page.getByRole("button", { name: "Publish" }).click();
+  await page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/notebook/new"));
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("button", { name: "Publishing…" })).toBeDisabled();
+  await expect(page).toHaveURL(/\/notebook\/[0-9a-f-]{36}$/);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  const url = page.url();
+
+  // Changes to a published notebook wait on the device until Update is pressed. Nothing is said when there are none.
+  const kept = page.getByText("Your unpublished changes were kept on this device.");
+  await expect(page.getByText("Press Update to publish your changes.")).toBeVisible();
+  await library.click();
+  await expect(page).toHaveURL(/\/notes$/);
+  await page.goBack();
+  await expect(page.getByText("Press Update to publish your changes.")).toBeVisible();
+  await expect(kept).toHaveCount(0);
+  await type(520, "Added later");
+  await library.click();
+  await expect(page).toHaveURL(/\/notes$/);
+  await page.goBack();
+  await expect(kept).toBeVisible();
+  await page.getByRole("button", { name: "Discard changes" }).click();
+  await expect(kept).toHaveCount(0);
+  await page.goto("/notebook");
+  await expect(page.getByRole("link", { name: /Published only once/ })).toHaveCount(1);
+  await page.goto(url);
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Delete notebook" }).click();
+  await expect(page).toHaveURL(/\/notebook$/);
+});
+
+test("ui: library filters keep what was chosen", { tag: "@apart" }, async ({ browser }) => {
+  const page = await session(browser);
+  // A course that only notes know of.
+  await page.goto("/notes?course=ZZZ+999");
+  await expect(page.getByLabel("Course code")).toHaveValue("ZZZ 999");
+  await page.getByLabel("Sort by").selectOption("popular");
+  await expect(page).toHaveURL(/sort=popular/);
+  expect(page.url()).toContain("course=ZZZ");
+
+  // Words are sorted by relevance until an order is chosen.
+  await page.goto("/notes");
+  const words = page.getByLabel("Search resources");
+  const search = page.getByRole("main").getByRole("button", { name: "Search", exact: true });
+  await words.fill("trees");
+  await search.click();
+  await expect(page).toHaveURL(/q=trees$/);
+  await expect(page.getByLabel("Sort by")).toHaveValue("relevance");
+  await page.getByLabel("Sort by").selectOption("rating");
+  await expect(page).toHaveURL(/sort=rating/);
+  await words.fill("heaps");
+  await search.click();
+  await expect(page).toHaveURL(/q=heaps&sort=rating/);
+
+  await page.goto("/notes?university=north-south-university");
+  const university = page.getByRole("combobox", { name: "University" });
+  await expect(university).toHaveValue("North South University");
+  await university.press("Control+a");
+  await university.press("Backspace");
+  await expect(page).toHaveURL(/\/notes$/);
+});
+
+test("ui: an exact @username links the member, and extra photos are mentioned", { tag: "@apart" }, async ({ browser }) => {
+  const page = await session(browser, "omar@unote.test");
+  await page.goto("/upload");
+  const references = page.getByRole("combobox", { name: /^References/ });
+  await references.fill("@maya_sample");
+  await references.press("Enter");
+  await expect(page.getByRole("list", { name: "Added references" })).toContainText("Maya Sample @maya_sample");
+  const dot = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  await page.locator('input[type="file"][accept*=".pdf"]').setInputFiles(Array.from({ length: 32 }, (_, i) => ({ name: `page-${i}.png`, mimeType: "image/png", buffer: dot })));
+  await expect(page.getByText("30 pages from photos")).toBeVisible();
+  await expect(page.getByText("Only the first 30 photos were kept.")).toBeVisible();
+});
+
+test("backend: logging in leads back to the page that was opened", { tag: "@apart" }, async ({ browser }) => {
+  const visitor = await session(browser);
+  for (const [address, next] of [["/dashboard/settings", "%2Fdashboard%2Fsettings"], ["/admin/resources?status=all", "%2Fadmin%2Fresources%3Fstatus%3Dall"]]) {
+    await visitor.goto(address);
+    await expect(visitor).toHaveURL(new RegExp(`/login\\?next=${next}$`));
+  }
+});
+
+test("backend: voting and refreshing add no views", { tag: "@apart" }, async ({ browser }) => {
+  const reader = await session(browser);
+  await reader.goto("/notes?q=Eigenvalues");
+  const href = (await reader.locator("article h3 a").first().getAttribute("href"))!;
+  const views = async () => Number((await reader.getByText(/^[\d,]+ views?$/).first().innerText()).replace(/\D/g, ""));
+  await reader.goto(href);
+  await reader.reload();
+  const before = await views();
+  for (const name of [/^Upvote/, /^Upvote/]) {
+    await reader.getByRole("group", { name: "Votes on this resource" }).getByRole("button", { name }).click();
+    await expect(reader.getByRole("group", { name: "Votes on this resource" }).getByRole("button", { name })).toBeEnabled();
+  }
+  await reader.reload();
+  expect(await views()).toBe(before);
+});
+
+test("backend: odd addresses are answered, and Unote names work in any capitals", { tag: "@apart" }, async ({ browser }) => {
+  const page = await session(browser, "admin@unote.test");
+  for (const address of ["/notes?q=%00", "/admin/users?q=a&q=b", "/admin/taxonomy?tab=toString", "/admin/user-activity?q=%00"]) {
+    await page.goto(address);
+    await expect(page.getByText("could not load this page")).toHaveCount(0);
+  }
+  expect((await page.request.get("/api/people?q=%00%00a")).status()).toBe(200);
+  expect((await page.request.get(`/api/notes/${"-".repeat(36)}/file`)).status()).toBe(404);
+  await page.goto("/unote/Old-Public-Page");
+  await expect(page).toHaveURL(/\/unote\/old-public-page$/);
+});
+
+test("administrators see how the site is doing, and long lists have pages", { tag: "@apart" }, async ({ browser }) => {
+  const admin = await session(browser, "admin@unote.test");
+  await admin.goto("/admin");
+  const tile = (name: string) => admin.locator("dl > div").filter({ hasText: name });
+  await expect(tile("Emails today")).toContainText("of 500");
+  await expect(tile("Backup since yesterday")).toContainText(/Done|Missing/);
+  await expect(admin.getByRole("heading", { name: "Problems on the server" })).toBeVisible();
+  await admin.screenshot({ path: "test-results/shots/admin_health.png", fullPage: true });
+  await admin.goto("/dashboard/downloads?page=99");
+  await expect(admin.getByRole("heading", { name: "Download history" })).toBeVisible();
+});
+
+test("notifications for a closed site can be turned on, and the keyboard keeps its place", { tag: "@apart" }, async ({ browser }) => {
+  const maya = await session(browser, "maya@unote.test");
+  await maya.goto("/dashboard/notifications");
+  await expect(maya.getByText("Get these on this device, even when the site is closed.")).toBeVisible();
+  await expect(maya.getByRole("button", { name: "Turn on" })).toBeEnabled();
+  await maya.screenshot({ path: "test-results/shots/push_toggle.png" });
+  const manifest = await (await maya.request.get("/manifest.webmanifest")).json();
+  for (const { src } of manifest.icons) expect((await maya.request.get(src)).status()).toBe(200);
+  expect((await maya.request.get("/sw.js")).headers()["content-type"]).toContain("javascript");
+  // Closed with Escape from inside, a menu hands the keyboard back to its button.
+  const button = maya.getByRole("button", { name: "Account menu" });
+  await button.click();
+  await maya.keyboard.press("Tab");
+  await expect(maya.getByRole("link", { name: "Dashboard" }).last()).toBeVisible();
+  await maya.keyboard.press("Escape");
+  await expect(button).toBeFocused();
 });
 
 test("no console errors or warnings were seen", () => {

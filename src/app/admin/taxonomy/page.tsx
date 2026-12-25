@@ -5,6 +5,7 @@ import { Dialog } from "@/components/dialog";
 import { ActionForm, Field, Submit } from "@/components/form";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { deleteTaxonomy, saveTaxonomy } from "@/server/actions/admin";
+import { param } from "@/lib/utils";
 import { requireAdmin } from "@/server/auth";
 import { getTaxonomy, type Taxonomy } from "@/server/queries";
 
@@ -45,8 +46,8 @@ function Fields({ kind, row, taxonomy }: { kind: Kind; row?: Row; taxonomy: Taxo
 
 export default async function TaxonomyPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   await requireAdmin();
-  const tab = (await searchParams).tab;
-  const kind: Kind = tab && tab in TABS ? (tab as Kind) : "category";
+  const tab = param((await searchParams).tab);
+  const kind: Kind = Object.hasOwn(TABS, tab) ? (tab as Kind) : "category";
   const taxonomy = await getTaxonomy();
   const rows: Row[] = { category: taxonomy.categories, subject: taxonomy.subjects, course: taxonomy.courses, department: taxonomy.departments, university: taxonomy.universities }[kind];
   const detail = (r: Row) =>

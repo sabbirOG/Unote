@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { FILE_TYPES, type FormState } from "@/lib/constants";
-import { slugify } from "@/lib/utils";
+import { downloadName, slugify } from "@/lib/utils";
 import { logUser } from "../activity";
 import { getUser } from "../auth";
 import { randomId } from "../crypto";
@@ -18,10 +18,11 @@ import { announce } from "../seo";
 import { getSettings } from "../settings";
 import { UNVERIFIED_STATE } from "../verify";
 import { previewKey, storage } from "../storage";
+import { notify, notifyAdmins } from "../notify";
 import { joinUniversity, universityExists } from "../universities";
 import { go, parse } from "./shared";
 
-const { notes, courses, subjects } = schema;
+const { notes, adminActivities, categories, courses, departments, subjects } = schema;
 
 const optionalId = z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().int().positive().nullable());
 
@@ -42,7 +43,7 @@ const metadata = z.object({
   semester: z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().int().min(1).max(12).nullable()),
 });
 
-/** Fills in department and course link from the chosen subject and course code. A new subject is not made yet. */
+/** Fills in department and course link from the chosen subject and course code. A new subject is not made yet. Null if a choice no longer exists. */
 async function resolve<T extends z.infer<typeof metadata>>(data: T) {
   const [subject] = data.subjectId === "new"
     // Someone may have added the same name already, perhaps in other capitals.
@@ -50,6 +51,10 @@ async function resolve<T extends z.infer<typeof metadata>>(data: T) {
     : await db.select().from(subjects).where(eq(subjects.id, data.subjectId));
   if (!subject && (data.subjectId !== "new" || data.newSubject.length < 2)) return null;
   if (data.universityId && !(await universityExists(data.universityId))) return null;
+  // An administrator may have removed one while the form was open.
+  const [category] = await db.select({ id: categories.id }).from(categories).where(eq(categories.id, data.categoryId));
+  const [department] = data.departmentId ? await db.select({ id: departments.id }).from(departments).where(eq(departments.id, data.departmentId)) : [true];
+  if (!category || !department) return null;
   let courseId: number | null = null;
   if (data.courseCode && data.universityId) {
     const [course] = await db.select({ id: courses.id }).from(courses)
@@ -72,6 +77,10 @@ async function addSubject(userId: string, name: string, departmentId: number | n
   return other.id;
 }
 const TOO_MANY_SUBJECTS = "You have added many subjects today. Choose one from the list.";
+const WAITING = "New uploads are waiting for review.";
+const GONE = "Something you chose is no longer listed. Check the subject, category, department and university.";
+const STORAGE_DOWN: FormState = { error: "File storage is not answering. Your file is safe; try again in a moment." };
+const notRemoved = (err: unknown) => console.error("Could not remove file", err);
 
 export async function createNote(_: FormState, form: FormData): Promise<FormState> {
   const user = await getUser();
@@ -79,40 +88,52 @@ export async function createNote(_: FormState, form: FormData): Promise<FormStat
   if (!user.verified) return UNVERIFIED_STATE;
   const { data, error } = parse(metadata.extend({
     fileKey: z.string("Attach a file").min(1, "Attach a file"),
-    fileName: z.string().min(1).max(200),
+    fileName: z.string().min(1).max(5000), // shortened by downloadName
     rights: z.literal("on", "Confirm that you may share this material"),
   }), form);
   if (error) return error;
   const ext = data.fileKey.split(".").pop() ?? "";
-  if (!data.fileKey.startsWith(`${user.id}/`) || !(ext in FILE_TYPES)) return { error: "Invalid upload. Attach the file again." };
+  // Without "incoming/" it came from a page opened before that was introduced.
+  if (!data.fileKey.replace(/^incoming\//, "").startsWith(`${user.id}/`) || !(ext in FILE_TYPES)) return { error: "Invalid upload. Attach the file again." };
   if (!(await allow(`publish:${user.id}`, 20, 3600))) return { error: TOO_MANY };
 
   // Members' notes always belong to their own university; only administrators may file elsewhere.
   if (user.role !== "admin" && user.universityId) data.universityId = user.universityId;
   const values = await resolve(data);
-  if (!values) return { error: "Choose a valid subject and university." };
+  if (!values) return { error: GONE };
 
   const settings = await getSettings();
-  const size = await storage().size(data.fileKey);
+  let size: number | null;
+  let bytes: Buffer | null = null;
+  try {
+    size = await storage().size(data.fileKey);
+    if (size !== null && size <= settings.maxUploadMb * 1024 * 1024) bytes = await storage().read(data.fileKey);
+  } catch (err) {
+    console.error("[upload] storage did not answer", err);
+    return STORAGE_DOWN;
+  }
   if (size === null) return { error: "The upload did not finish. Attach the file again." };
-  const bytes = size <= settings.maxUploadMb * 1024 * 1024 ? await storage().read(data.fileKey) : null;
   const check = bytes ? await inspectFile(bytes, ext) : null;
   if (!check?.ok) {
-    await storage().remove(data.fileKey);
+    await storage().remove(data.fileKey).catch(notRemoved);
     return { error: bytes ? "The file content does not match its type, or the file is damaged." : "The file is too large." };
   }
 
   const subjectId = values.subjectId ?? await addSubject(user.id, values.newSubject, values.departmentId);
   if (!subjectId) {
-    await storage().remove(data.fileKey);
+    await storage().remove(data.fileKey).catch(notRemoved);
     return { error: TOO_MANY_SUBJECTS };
   }
   const { rights: _rights, fileName, newSubject: _newSubject, ...rest } = values;
   // Store exactly the bytes that were inspected under a key no upload URL was ever issued for,
   // so the file cannot be swapped after validation or review.
   const fileKey = `${user.id}/${randomUUID()}.${ext}`;
-  await storage().put(fileKey, bytes!, FILE_TYPES[ext].mime);
-  await storage().remove(data.fileKey);
+  try {
+    await storage().put(fileKey, bytes!, FILE_TYPES[ext].mime);
+  } catch (err) {
+    console.error("[upload] storage did not answer", err);
+    return STORAGE_DOWN;
+  }
   const approved = settings.autoApprove || user.role === "admin";
   const slug = `${slugify(data.title) || "resource"}-${randomId(6)}`;
   const people = await resolvePeople(data.people);
@@ -122,20 +143,22 @@ export async function createNote(_: FormState, form: FormData): Promise<FormStat
     subjectId,
     slug,
     ownerId: user.id,
-    fileName: fileName.replace(/[\\/\r\n"]/g, "_"),
+    fileName: downloadName(fileName, ext),
     fileKey,
     fileExt: ext,
     fileSize: bytes!.length,
     pageCount: check.pageCount,
     status: approved ? "approved" : "pending",
   });
+  // Only now, so that a failure above leaves it for another try.
+  await storage().remove(data.fileKey).catch(notRemoved);
   if (!user.universityId && data.universityId && user.role !== "admin") await joinUniversity(user.id, data.universityId);
   await logUser(user.id, "resource.upload", data.title);
   if (approved) {
     announce({ slug, courseCode: data.courseCode });
     await tellPeople({ slug, title: data.title, ownerId: user.id }, people);
     await tellFollowers({ slug, title: data.title, ownerId: user.id });
-  }
+  } else await notifyAdmins(WAITING, "/admin/resources", { kind: "upload" }, user.id);
   revalidatePath("/", "layout");
   go(`/notes/${slug}`, approved ? "published" : "submitted");
   return null;
@@ -151,27 +174,29 @@ export async function updateNote(_: FormState, form: FormData): Promise<FormStat
   if (!note || (note.ownerId !== user.id && user.role !== "admin")) return { error: "You cannot edit this resource." };
   if (user.role !== "admin") data.universityId = note.universityId ?? user.universityId ?? data.universityId;
   const values = await resolve(data);
-  if (!values) return { error: "Choose a valid subject and university." };
+  if (!values) return { error: GONE };
 
   // Owner edits go back through review unless auto-approval is on. A rejected resource is always
-  // reviewed again, so editing cannot undo a moderator's decision.
-  let status = note.status;
-  if (user.role !== "admin") {
-    status = (await getSettings()).autoApprove && note.status !== "rejected" ? note.status : "pending";
-  }
+  // reviewed again, so editing cannot undo a moderator's decision, even one made while the form was open.
+  // An administrator's edit leaves the decision and its reason as they are.
+  const review = user.role === "admin" ? {} : {
+    status: (await getSettings()).autoApprove ? sql`case when ${notes.status} = 'rejected' then 'pending' else ${notes.status} end` : "pending" as const,
+    rejectionReason: "",
+  };
   const subjectId = values.subjectId ?? await addSubject(user.id, values.newSubject, values.departmentId);
   if (!subjectId) return { error: TOO_MANY_SUBJECTS };
   const { id, newSubject: _newSubject, ...rest } = values;
   const people = await resolvePeople(data.people);
-  await db.update(notes).set({ ...rest, people, subjectId, status, rejectionReason: "", updatedAt: new Date() }).where(eq(notes.id, id));
+  const [saved] = await db.update(notes).set({ ...rest, people, subjectId, ...review, updatedAt: new Date() }).where(eq(notes.id, id)).returning({ status: notes.status });
+  if (!saved) return { error: "This resource was deleted." };
   await logUser(user.id, "resource.edit", rest.title);
   // Only those newly named; the others already know.
-  if (status === "approved") {
+  if (saved.status === "approved") {
     const before = new Set(note.people.map((p) => p.userId));
     await tellPeople({ slug: note.slug, title: rest.title, ownerId: note.ownerId }, people.filter((p) => !before.has(p.userId)));
-  }
+  } else if (saved.status === "pending" && user.role !== "admin") await notifyAdmins(WAITING, "/admin/resources", { kind: "upload" }, user.id);
   revalidatePath("/", "layout");
-  go(`/notes/${note.slug}`, status === "pending" ? "resubmitted" : "saved");
+  go(`/notes/${note.slug}`, saved.status === "pending" ? "resubmitted" : "saved");
   return null;
 }
 
@@ -185,6 +210,11 @@ export async function deleteNote(_: FormState, form: FormData): Promise<FormStat
   await storage().remove(note.fileKey).catch((err) => console.error("Could not remove file", err));
   await storage().remove(previewKey(note.id)).catch((err) => console.error("Could not remove preview", err));
   await logUser(user.id, "resource.delete", note.title);
+  // An administrator removing someone else's is recorded and told, as from the admin pages.
+  if (note.ownerId !== user.id) {
+    await db.insert(adminActivities).values({ adminId: user.id, action: "resource.delete", target: note.title });
+    await notify(note.ownerId, `Your upload “${note.title}” was removed by a moderator.`, "/dashboard/uploads", { kind: "rejected" });
+  }
   revalidatePath("/", "layout");
   go("/dashboard/uploads", "deleted");
   return null;

@@ -30,7 +30,7 @@ export default async function RegisterPage({ searchParams }: { searchParams: Pro
         <input type="hidden" name="next" value={next} />
         <div className="grid gap-5 sm:grid-cols-2">
           <AuthField icon="name" label="Full name" name="displayName" autoComplete="name" required maxLength={60} />
-          <AuthField icon="username" label="Username" name="username" autoComplete="username" required maxLength={24} />
+          <AuthField icon="username" label="Username" name="username" autoComplete="username" required maxLength={24} hint="3–24 letters, numbers or underscores" />
           <AuthField icon="email" placeholder="you@example.com" label="Email" name="email" type="email" autoComplete="email" required />
           <AuthField icon="password" label="Password" name="password" type="password" autoComplete="new-password" required hint="At least 8 characters with a letter and a number" />
         </div>
@@ -39,7 +39,7 @@ export default async function RegisterPage({ searchParams }: { searchParams: Pro
         <div className="flex flex-col items-center justify-between gap-4 pt-1 sm:flex-row">
           <div>
           <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" name="terms" className="mt-1 size-4 accent-brand" />
+            <input type="checkbox" name="terms" className="mt-1 size-4 shrink-0 accent-brand" />
             <span>I accept the <Link className="link" href="/terms" target="_blank">terms</Link> and <Link className="link" href="/guidelines" target="_blank">guidelines</Link>.</span>
           </label>
           <FieldError name="terms" />

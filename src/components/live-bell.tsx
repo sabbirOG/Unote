@@ -141,7 +141,7 @@ export function LiveBell({ initial }: { initial: number }) {
             <h2 className="text-lg font-semibold">Notifications</h2>
             <button type="button" className="link text-sm" onClick={readAll} disabled={!count}>Mark all as read</button>
           </div>
-          <ul className="max-h-[min(28rem,65vh)] divide-y divide-line overflow-y-auto overscroll-contain">
+          <ul className="max-h-[min(28rem,65vh)] divide-y divide-line overflow-y-auto overscroll-contain [scrollbar-color:var(--color-honey)_transparent] [scrollbar-width:thin]">
             {items?.slice(0, 15).map((i) => (
               <li key={i.id}>
                 <NoticeRow notice={i} onOpen={() => { setOpen(false); if (!i.read) { readOne(i.id); void markNotificationRead(i.id); } }} />

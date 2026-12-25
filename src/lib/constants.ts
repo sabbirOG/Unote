@@ -59,3 +59,4 @@ export const USER_ACTIONS = {
 export type UserAction = keyof typeof USER_ACTIONS;
 /** Older entries are removed, which keeps the free database small. */
 export const USER_LOG_DAYS = 90;
+export const NOTICE_DAYS = 90;

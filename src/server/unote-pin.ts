@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { isPrivate } from "@/lib/unote";
 import { getUser } from "./auth";
 import { hashPassword, sha256, verifyPassword } from "./crypto";
-import { allow, clientIp } from "./rate-limit";
+import { allow, clientIp, forget } from "./rate-limit";
 import { claimOwner, ownerHash } from "./unote-owner";
 
 const { pads, profiles, rateLimits, users } = schema;
@@ -38,6 +38,22 @@ export async function accessTo(slug: string): Promise<{ exists: boolean; open: b
   return { exists: true, open, owner, key: open ? key : null };
 }
 
+/** Whether a new page may be made from here now. Members are counted by account, others by network, which a campus shares. */
+export async function mayCreate() {
+  const who = (await getUser())?.id ?? (await clientIp());
+  return (await allow(`unote-new:${who}`, 120, 600)) && (await allow(`unote-new-day:${who}`, 300, 86_400));
+}
+
+const MB = 1024 * 1024;
+/** Whether a page may become this long. Only what it grows by counts, so ordinary typing never gets near the limits. */
+export async function mayGrow(slug: string, length: number) {
+  const [row] = await db.select({ length: sql<number>`length(${pads.content})` }).from(pads).where(eq(pads.slug, slug));
+  const more = length - (row?.length ?? 0);
+  if (more <= 0) return true;
+  const who = (await getUser())?.id ?? (await clientIp());
+  return (await allow(`unote-grow:${who}`, 15 * MB, 86_400, more)) && (await allow("unote-grow", 60 * MB, 86_400, more));
+}
+
 /** Who a new page belongs to. */
 export async function newOwner() {
   const user = await getUser();
@@ -63,10 +79,11 @@ export async function remember(slug: string, pinHash: string) {
   (await cookies()).set(cookieName(slug), keyFor(slug, pinHash), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 30 * 24 * 60 * 60 });
 }
 
-const tries = async (slug: string) => [`unote-pin:${slug}:${await clientIp()}`, `unote-pin:${slug}`];
+// A member has their own count, so strangers on the same network cannot use theirs up.
+const tries = async (slug: string) => [`unote-pin:${slug}:${(await getUser())?.id ?? (await clientIp())}`, `unote-pin:${slug}`];
 /** A PIN reset by email also ends the block left by wrong tries. */
 export async function forgetTries(slug: string) {
-  for (const key of await tries(slug)) await db.delete(rateLimits).where(eq(rateLimits.key, key));
+  for (const key of await tries(slug)) await forget(key);
 }
 
 export const WRONG_PIN = "That PIN is not right.";

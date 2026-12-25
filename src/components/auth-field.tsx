@@ -32,7 +32,7 @@ export function AuthField({ label, name, icon, hint, aside, children, type, ...p
       <div className={cn("flex h-14 items-center gap-3 rounded-2xl bg-paper px-4 ring-1 transition-shadow focus-within:ring-2", error ? "ring-danger" : "ring-ink")}>
         <Icon className="size-5 shrink-0 text-muted" aria-hidden />
         <Tag id={id} name={name} type={children ? undefined : shown ? "text" : type} aria-invalid={Boolean(error)} aria-describedby={error || hint ? `${id}-d` : undefined}
-          className="h-full w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted/60" {...props}>
+          className="h-full w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted/85" {...props}>
           {children}
         </Tag>
         {type === "password" && (

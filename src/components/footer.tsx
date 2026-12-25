@@ -29,10 +29,10 @@ export function Footer() {
           </svg>
         </div>
       </HomeOnly>
-      <nav aria-label="Footer" className="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-2">
-        {links.map(([href, label]) => <Link key={href} href={href} className="text-sm text-muted hover:text-ink">{label}</Link>)}
+      <nav aria-label="Footer" className="mt-5 flex flex-wrap justify-center gap-x-5">
+        {links.map(([href, label]) => <Link key={href} href={href} className="py-1 text-sm text-muted hover:text-ink">{label}</Link>)}
       </nav>
-      <p className="mt-4 text-center text-xs text-muted">© {new Date().getFullYear()} NotesforNotes</p>
+      <p className="mt-3 text-center text-xs text-muted">© {new Date().getFullYear()} NotesforNotes</p>
     </footer>
   );
 }

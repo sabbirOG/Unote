@@ -17,9 +17,11 @@ export function Filters({ values, taxonomy, sort, children }: {
   const [open, setOpen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
 
-  function apply(form: HTMLFormElement) {
+  /** `picked` is set when the person chose the order. Until then it follows from whether there are words to search for. */
+  function apply(form: HTMLFormElement, picked = Boolean(values.sort)) {
     const params = new URLSearchParams();
     for (const [k, v] of new FormData(form)) if (typeof v === "string" && v.trim()) params.set(k, v.trim());
+    if (!picked || (params.get("sort") === "relevance" && !params.has("q"))) params.delete("sort");
     start(() => router.push(`/notes${params.size ? `?${params}` : ""}`, { scroll: false }));
   }
 
@@ -41,7 +43,8 @@ export function Filters({ values, taxonomy, sort, children }: {
   const university = taxonomy.universities.find((u) => u.slug === values.university);
   const theirs = new Set(taxonomy.universityDepartments.filter((l) => l.universityId === university?.id).map((l) => l.departmentId));
   const departmentOptions = (mine: boolean): Options => taxonomy.departments.filter((d) => theirs.has(d.id) === mine).map((d) => [d.slug, d.name]);
-  const courseCodes = [...new Set(taxonomy.courses.map((c) => c.code))];
+  // Notes can carry a code that is not in the course list.
+  const courseCodes = [...new Set([...(values.course ? [values.course] : []), ...taxonomy.courses.map((c) => c.code)])];
   const active = ["university", "department", "subject", "course", "semester", "category", "type"].filter((k) => values[k as keyof NoteFilters]).length;
 
   return (
@@ -76,8 +79,7 @@ export function Filters({ values, taxonomy, sort, children }: {
         <div className="mb-4 flex items-center justify-end gap-2">
           <label htmlFor="f-sort" className="text-sm text-muted">Sort by</label>
           <select id="f-sort" name="sort" className="field w-auto py-1.5" value={sort} onChange={(e) => {
-            const form = e.currentTarget.form!;
-            apply(form);
+            apply(e.currentTarget.form!, true);
           }}>
             {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k} disabled={k === "relevance" && !values.q}>{v}</option>)}
           </select>

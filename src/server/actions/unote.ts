@@ -2,6 +2,7 @@
 
 import { and, eq, gt, isNotNull, or, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { FormState } from "@/lib/constants";
@@ -15,7 +16,7 @@ import { getUser } from "../auth";
 import { sendMail } from "../mail";
 import { notify } from "../notify";
 import { BOT_CHECK_FAILED, passedBotCheck } from "../turnstile";
-import { forgetTries, makePinned, memberNamed, newOwner, remember, tryKey, tryPin } from "../unote-pin";
+import { forgetTries, makePinned, mayCreate, memberNamed, newOwner, remember, tryKey, tryPin } from "../unote-pin";
 
 const { pads, pinResets, users } = schema;
 
@@ -94,7 +95,7 @@ export async function claimMyPage(_: FormState, form: FormData): Promise<FormSta
   const pin = String(form.get("pin") ?? "").trim();
   const problem = pinProblem(pin);
   if (problem) return { error: problem };
-  if (!(await allow(`unote-new:${await clientIp()}`, 120, 600))) return { error: TOO_MANY };
+  if (!(await mayCreate())) return { error: TOO_MANY };
   const refused = await makePinned(me.username, pin);
   if (refused) return { error: refused };
   redirect(`/unote/${me.username}`);
@@ -106,11 +107,14 @@ export async function requestPinReset(_: FormState, form: FormData): Promise<For
   const email = z.string().trim().toLowerCase().pipe(z.email()).safeParse(form.get("email"));
   if (!slug) return { error: "Enter the name of the page." };
   if (!email.success) return { error: "Enter a valid email address." };
-  if (!(await allow(`pin-reset:${await clientIp()}`, 10, 3600)) || !(await allow(`pin-reset:${email.data}`, 3, 3600))) return { error: TOO_MANY };
-  if (!(await passedBotCheck(form, await clientIp()))) return { error: BOT_CHECK_FAILED };
+  const ip = await clientIp();
+  if (!(await allow(`pin-reset:${ip}`, 10, 3600))) return { error: TOO_MANY };
+  if (!(await passedBotCheck(form, ip))) return { error: BOT_CHECK_FAILED };
+  if (!(await allow(`pin-reset:${email.data}:${ip}`, 3, 3600)) || !(await allow(`pin-reset:${email.data}`, 10, 3600))) return { error: TOO_MANY };
   const [page] = await db.select({ userId: users.id }).from(pads).innerJoin(users, eq(users.id, pads.userId))
     .where(and(eq(pads.slug, slug), isNotNull(pads.pin), eq(users.email, email.data), eq(users.status, "active")));
-  if (page) {
+  // After the response, so how long the answer takes does not say whether the page and email belong together.
+  if (page) after(async () => {
     const token = newToken();
     await db.delete(pinResets).where(eq(pinResets.slug, slug));
     await db.insert(pinResets).values({ tokenHash: sha256(token), slug, userId: page.userId, expiresAt: new Date(Date.now() + 3600_000) });
@@ -119,7 +123,7 @@ export async function requestPinReset(_: FormState, form: FormData): Promise<For
       url: `${appUrl()}/reset-pin?token=${token}`, outro: "This works for one hour. If you did not ask for it, ignore this email. Your PIN stays the same.",
     });
     await logUser(page.userId, "unote.pin_reset_requested", slug);
-  }
+  });
   return { ok: "If that page belongs to that account, a reset link is on its way." };
 }
 

@@ -18,7 +18,8 @@ function create(): Db {
   const url = process.env.DATABASE_URL;
   if (url) {
     // prepare:false keeps transaction-mode poolers (Neon, Supabase) working.
-    const client = postgres(url, { prepare: false, max: Number(process.env.DATABASE_POOL_SIZE) || 5 });
+    // Idle connections are given back: many server instances share a small limit, and one left open through a pause may be dead.
+    const client = postgres(url, { prepare: false, max: Number(process.env.DATABASE_POOL_SIZE) || 5, idle_timeout: 20, connect_timeout: 10 });
     holder.close = () => client.end();
     return drizzlePostgres(client, { schema }) as unknown as Db;
   }

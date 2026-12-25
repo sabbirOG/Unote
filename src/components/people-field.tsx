@@ -2,7 +2,7 @@
 
 import { UserPlus, X } from "lucide-react";
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
-import { cn } from "@/lib/utils";
+import { cn, fit } from "@/lib/utils";
 import { FieldError } from "./form";
 
 export type PersonInput = { name: string; username?: string };
@@ -35,6 +35,20 @@ export function PeopleField({ initial = [], className }: { initial?: PersonInput
   }, [name]);
 
   const choices = found.filter((f) => !people.some((p) => p.username === f.username));
+  /** What was typed. An exact @username is that member, looked up when the list has not arrived yet. */
+  async function enter() {
+    const typed = { name };
+    const mine = (list: PersonInput[]) => (query.startsWith("@") ? list.find((f) => f.username?.toLowerCase() === name.toLowerCase()) : undefined);
+    const known = mine(found);
+    if (known) return add(known);
+    add(typed);
+    if (!name || !query.startsWith("@")) return;
+    try {
+      const res = await fetch(`/api/people?q=${encodeURIComponent(name)}`);
+      const member = res.ok && mine(await res.json());
+      if (member) setPeople((list) => (list.some((p) => p.username === member.username) ? list.filter((p) => p !== typed) : list.map((p) => (p === typed ? member : p))));
+    } catch { /* offline: the name stays as it was typed */ }
+  }
   function add(person: PersonInput) {
     setText("");
     setFound([]);
@@ -46,7 +60,8 @@ export function PeopleField({ initial = [], className }: { initial?: PersonInput
     if (e.key === "Enter" || e.key === ",") {
       if (!name && e.key === "Enter") return;
       e.preventDefault();
-      add(choices[active] ?? { name });
+      if (choices[active]) add(choices[active]);
+      else void enter();
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       setActive((i) => Math.max(-1, Math.min(choices.length - 1, i + (e.key === "ArrowDown" ? 1 : -1))));
@@ -71,10 +86,10 @@ export function PeopleField({ initial = [], className }: { initial?: PersonInput
         <input id={id} className="field" value={text} maxLength={80} autoComplete="off" disabled={people.length >= MAX_PEOPLE}
           placeholder={people.length >= MAX_PEOPLE ? `Up to ${MAX_PEOPLE} people` : "Add a teacher, friend or @username"}
           role="combobox" aria-expanded={choices.length > 0} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={choices[active] ? `${id}-${active}` : undefined} aria-describedby={`${id}-d`}
-          onChange={(e) => setText(e.target.value)} onKeyDown={key} onBlur={() => add({ name })} />
+          onChange={(e) => setText(e.target.value)} onKeyDown={key} onBlur={() => void enter()} />
         {choices.length > 0 && (
           // Pressing in the list keeps the cursor in the box, so the name is not added as typed.
-          <ul id={`${id}-list`} role="listbox" aria-label="Members" onMouseDown={(e) => e.preventDefault()} className="absolute inset-x-0 top-full z-30 mt-2 rounded-3xl border border-line bg-surface p-2 shadow-xl">
+          <ul ref={fit} id={`${id}-list`} role="listbox" aria-label="Members" onMouseDown={(e) => e.preventDefault()} className="absolute inset-x-0 top-full z-30 mt-2 rounded-3xl border border-line bg-surface p-2 shadow-xl">
             {choices.map((c, i) => (
               <li key={c.username} id={`${id}-${i}`} role="option" aria-selected={i === active} onClick={() => add(c)} onPointerMove={() => setActive(i)}
                 className={cn("flex cursor-pointer items-center gap-2 rounded-2xl px-3 py-2 text-sm font-semibold", i === active && "bg-brand-soft")}>

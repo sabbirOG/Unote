@@ -18,7 +18,7 @@ export function PageHeader({ panel, title, description, actions }: {
   }
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
-      <div className="max-w-2xl">
+      <div className="max-w-2xl min-w-0">
         <h1 className="text-3xl font-semibold sm:text-4xl">{title}</h1>
         {description && <p className="mt-2 text-muted">{description}</p>}
       </div>

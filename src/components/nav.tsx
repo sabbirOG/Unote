@@ -33,7 +33,10 @@ export function useDisclosure() {
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false);
+      if (e instanceof KeyboardEvent ? e.key !== "Escape" : ref.current?.contains(e.target as Node)) return;
+      // Closed from inside with the keyboard, it hands its place back to its button.
+      if (e instanceof KeyboardEvent && ref.current?.contains(document.activeElement)) ref.current.querySelector<HTMLElement>("[aria-expanded]")?.focus();
+      setOpen(false);
     };
     document.addEventListener("keydown", close);
     document.addEventListener("pointerdown", close);
@@ -53,10 +56,10 @@ export function UserMenu({ user }: { user: { name: string; username: string; isA
     <div ref={ref} className="relative">
       <button className="flex items-center gap-1 rounded-full" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Account menu">
         <Avatar name={user.name} />
-        <ChevronDown className="size-4 text-muted" aria-hidden />
+        <ChevronDown className="size-4 text-muted max-[22.5rem]:hidden" aria-hidden />
       </button>
       {open && (
-        <div className="card rise absolute right-0 mt-2 w-56 p-1.5 shadow-xl">
+        <div className="card rise absolute right-0 mt-2 max-h-[calc(100dvh-5rem)] w-56 overflow-y-auto p-1.5 shadow-xl [scrollbar-color:var(--color-honey)_transparent] [scrollbar-width:thin]">
           <p className="truncate px-3 py-2 text-xs text-muted">Signed in as <strong className="text-ink">{user.name}</strong></p>
           <Link className={menuItem} href="/dashboard"><LayoutDashboard className="size-4" />Dashboard</Link>
           <Link className={menuItem} href="/dashboard/saved"><Bookmark className="size-4" />Saved</Link>

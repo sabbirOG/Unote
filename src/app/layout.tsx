@@ -31,7 +31,7 @@ export const viewport: Viewport = { themeColor: "#fff5d1", width: "device-width"
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const [{ announcement }, me] = await Promise.all([getSettings(), getUser()]);
   return (
-    <html lang="en">
+    <html lang="en" data-scroll-behavior="smooth">
       <body className="flex min-h-dvh flex-col">
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-ink focus:px-3 focus:py-2 focus:text-white">Skip to content</a>
         {announcement && <p className="bg-ink px-4 py-2 text-center text-sm text-white">{announcement}</p>}

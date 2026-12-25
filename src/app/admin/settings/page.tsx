@@ -10,7 +10,7 @@ export default async function AdminSettings() {
   const s = await getSettings();
   const toggle = (name: string, label: string, hint: string, on: boolean) => (
     <label className="flex items-start gap-3">
-      <input type="checkbox" name={name} defaultChecked={on} className="mt-1 size-4 accent-brand" />
+      <input type="checkbox" name={name} defaultChecked={on} className="mt-1 size-4 shrink-0 accent-brand" />
       <span><span className="block text-sm font-semibold">{label}</span><span className="text-sm text-muted">{hint}</span></span>
     </label>
   );

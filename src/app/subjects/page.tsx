@@ -24,7 +24,7 @@ export default async function SubjectsPage() {
             </div>
             <ul className="mt-3 flex flex-wrap gap-2">
               {d.subjects.map((s) => (
-                <li key={s.slug}><Link href={`/subjects/${s.slug}`} className="btn btn-secondary btn-sm font-medium">{s.name}<span className="text-muted">{s.count}</span></Link></li>
+                <li key={s.slug} className="min-w-0"><Link href={`/subjects/${s.slug}`} className="btn btn-secondary btn-sm max-w-full font-medium"><span className="truncate">{s.name}</span><span className="text-muted">{s.count}</span></Link></li>
               ))}
             </ul>
           </section>

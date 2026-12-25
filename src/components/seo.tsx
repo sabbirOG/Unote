@@ -32,7 +32,7 @@ export function LinkChips({ title, links }: { title: string; links: Array<{ href
     <section className="mt-8">
       <h2 className="mb-3 text-xl font-semibold">{title}</h2>
       <ul className="flex flex-wrap gap-2">
-        {links.map((l) => <li key={l.href}><Link href={l.href} className="btn btn-secondary btn-sm font-medium">{l.name}{l.count !== undefined && <span className="text-muted">{l.count}</span>}</Link></li>)}
+        {links.map((l) => <li key={l.href} className="min-w-0"><Link href={l.href} className="btn btn-secondary btn-sm max-w-full font-medium"><span className="truncate">{l.name}</span>{l.count !== undefined && <span className="text-muted">{l.count}</span>}</Link></li>)}
       </ul>
     </section>
   );

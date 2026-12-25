@@ -65,9 +65,15 @@ function Sheet({ doc, number, width, ratio, rotation, root, onDrawn, onFail }: {
       const viewport = page.getViewport({ scale: width / base.width, rotation: turned });
       // Drawn finer than an ordinary screen shows, so handwriting has clean edges.
       const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), Math.sqrt(MAX_PIXELS / (viewport.width * viewport.height)));
+      // A page is black until its background is painted.
+      el.style.visibility = "hidden";
       el.width = Math.floor(viewport.width * dpr);
       el.height = Math.floor(viewport.height * dpr);
       task = page.render({ canvas: el, viewport, transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0] });
+      task.onContinue = (next: () => void) => {
+        el.style.visibility = "";
+        next();
+      };
       await task.promise;
       if (!cancelled) onDrawn(number, el);
     })().catch((err) => {

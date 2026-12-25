@@ -14,7 +14,7 @@ export default async function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings" />
-      <div className="mt-6 grid items-start gap-4 lg:grid-cols-2">
+      <div className="mt-6 grid items-start gap-4 lg:grid-cols-2 lg:grid-rows-[auto_1fr]">
         <section className="card p-6 lg:row-span-2">
           <h2 className="mb-4 text-xl font-semibold">Profile</h2>
           <ActionForm action={updateProfile} className="space-y-4">

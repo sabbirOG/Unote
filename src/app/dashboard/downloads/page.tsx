@@ -1,25 +1,29 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { Download } from "lucide-react";
 import Link from "next/link";
-import { EmptyState, PageHeader } from "@/components/ui";
+import { EmptyState, PageHeader, Pagination } from "@/components/ui";
 import { db, schema } from "@/db";
-import { formatDate } from "@/lib/utils";
+import { formatDate, pageOf } from "@/lib/utils";
 import { requireUser } from "@/server/auth";
 
 const { notes, downloads } = schema;
+const SIZE = 20;
 
-export default async function History() {
+export default async function History({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const user = await requireUser("/dashboard/downloads");
+  const shown = and(eq(notes.id, downloads.noteId), eq(notes.status, "approved"));
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(downloads).innerJoin(notes, shown).where(eq(downloads.userId, user.id));
+  const { page, pages } = pageOf((await searchParams).page, n, SIZE);
   const list = await db
     .select({ id: downloads.id, at: downloads.createdAt, noteId: notes.id, title: notes.title, slug: notes.slug, ext: notes.fileExt })
     .from(downloads)
-    .innerJoin(notes, and(eq(notes.id, downloads.noteId), eq(notes.status, "approved")))
+    .innerJoin(notes, shown)
     .where(eq(downloads.userId, user.id))
     .orderBy(desc(downloads.createdAt))
-    .limit(100);
+    .limit(SIZE).offset((page - 1) * SIZE);
   return (
     <>
-      <PageHeader title="Download history" description="Your last 100 downloads." />
+      <PageHeader title="Download history" />
       <div className="mt-6">
         {!list.length ? <EmptyState icon={<Download className="size-5" />} title="No downloads yet" action={<Link href="/notes" className="btn btn-primary">Find something to read</Link>} /> : (
           <ul className="card divide-y divide-line">
@@ -34,6 +38,7 @@ export default async function History() {
             ))}
           </ul>
         )}
+        <Pagination page={page} pages={pages} href={(p) => `/dashboard/downloads?page=${p}`} />
       </div>
     </>
   );

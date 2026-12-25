@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { after } from "next/server";
 import type { LiveMessage } from "@/lib/notifications";
 
 const config = () => {
@@ -17,7 +18,7 @@ export function liveAddress(channel: string) {
 }
 
 /** Pushes to every tab listening for a member or a note. The database already has it, so a failure only delays it. */
-export async function publish(channel: string, message: LiveMessage) {
+export async function publish(channel: string, message: LiveMessage | { type: "close" }) {
   const live = config();
   if (!live) return;
   try {
@@ -32,3 +33,6 @@ export async function publish(channel: string, message: LiveMessage) {
     console.error("[live] publish failed", (err as Error).name);
   }
 }
+
+/** Hangs up on all of a member's tabs, after their sessions ended. Those still signed in reconnect by themselves. */
+export const closeLive = (userId: string) => after(() => publish(userId, { type: "close" }));

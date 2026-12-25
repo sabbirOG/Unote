@@ -20,11 +20,11 @@ export async function Header() {
   const person = user && { name: user.displayName, username: user.username, isAdmin: user.role === "admin" };
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur-sm">
-      <div className="container-page flex h-16 items-center gap-3">
+      <div className="container-page flex h-16 items-center gap-3 max-[22.5rem]:gap-2">
         <SideMenu person={person || null} />
-        <Link href="/" aria-label="NotesforNotes home"><Logo /></Link>
+        <Link href="/" aria-label="NotesforNotes home" className="flex"><Logo /></Link>
         <NavLinks items={NAV} />
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2 max-[22.5rem]:gap-1">
           {/* Signed in on a phone there is no room beside the bell; the menu has search. */}
           <Link href="/notes" className={user ? "btn btn-ghost btn-sm hidden sm:inline-flex" : "btn btn-ghost btn-sm"} aria-label="Search the library"><Search className="size-4" /></Link>
           {user && <Bell userId={user.id} />}

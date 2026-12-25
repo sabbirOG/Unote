@@ -15,7 +15,7 @@ const items = [
 ];
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  await requireUser("/dashboard");
+  await requireUser();
   return (
     <div className="container-page grid grid-cols-[minmax(0,1fr)] content-start gap-6 py-8 lg:grid-cols-[12rem_minmax(0,1fr)]">
       <aside className="min-w-0"><SectionNav items={items} label="Dashboard" /></aside>

@@ -1,5 +1,5 @@
 import { passedBotCheck, turnstileSiteKey } from "../../src/server/turnstile";
-import { cleanName, isPrivate, pageName, privateSlug } from "../../src/lib/unote";
+import { cleanName, isPrivate, pageName, privateSlug, shortName } from "../../src/lib/unote";
 import { matchUniversities } from "../../src/lib/match";
 import { universities } from "../../scripts/universities";
 import { smartEdit } from "../../src/components/notebook/code-keys";
@@ -9,16 +9,29 @@ import { jpegPdf } from "../../src/lib/jpeg-pdf";
 import { mergeText, moveCaret } from "../../src/lib/merge";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { safeNext, slugify } from "@/lib/utils";
+import { downloadName, safeNext, slugify } from "@/lib/utils";
 import { hashPassword, verifyPassword } from "@/server/crypto";
 import { inspectFile } from "@/server/files";
 import { sameOrigin } from "@/server/http";
 import { canView } from "@/server/queries";
+import { storage } from "@/server/storage";
 
 describe("redirect safety", () => {
   it("keeps local paths", () => expect(safeNext("/notes/abc?x=1")).toBe("/notes/abc?x=1"));
-  it.each(["https://evil.example", "//evil.example", "/\\evil.example", "javascript:alert(1)", "/\t/evil", "", null])(
+  it.each(["https://evil.example", "//evil.example", "/\\evil.example", "javascript:alert(1)", "/\t/evil", "/.//evil.example", "/%2e//evil.example", "/x/..//evil.example", "", null])(
     "rejects %s", (value) => expect(safeNext(value)).toBe("/dashboard"));
+});
+
+it.each([
+  ["graphs.pdf", "pdf", "graphs.pdf"], ["Lecture 4.hta", "txt", "Lecture 4.txt"], ["আমার নোট ১.pdf", "pdf", "আমার নোট ১.pdf"],
+  ["a\u202efdp.exe", "pdf", "afdp.pdf"], ['a/b\\c"\r\n.txt', "txt", "a_b_c_.txt"], [".bat", "txt", "note.txt"], ["run.bat. ", "md", "run.bat.md"],
+])("names the download of %j safely", (name, ext, expected) => expect(downloadName(name, ext)).toBe(expected));
+
+it("signs the size of an upload, so the bucket refuses any other", async () => {
+  Object.assign(process.env, { STORAGE_DRIVER: "s3", S3_BUCKET: "b", S3_ENDPOINT: "https://bucket.example", S3_ACCESS_KEY_ID: "test", S3_SECRET_ACCESS_KEY: "test" });
+  const id = "00000000-0000-0000-0000-000000000000";
+  const url = new URL(await storage().uploadUrl(`${id}/${id}.pdf`, "application/pdf", 1234));
+  expect(url.searchParams.get("X-Amz-SignedHeaders")).toBe("content-length;host");
 });
 
 it("makes URL-safe slugs", () => {
@@ -35,6 +48,22 @@ it("hashes and verifies passwords", async () => {
 });
 
 describe("file inspection", () => {
+  it("refuses junk and cut-off files without crashing", async () => {
+    const pdf = await PDFDocument.create();
+    for (let i = 0; i < 5; i++) pdf.addPage();
+    for (const useObjectStreams of [true, false]) {
+      const whole = Buffer.from(await pdf.save({ useObjectStreams }));
+      expect(await inspectFile(whole, "pdf")).toEqual({ ok: true, pageCount: 5 });
+      expect((await inspectFile(whole.subarray(0, whole.length / 2), "pdf")).ok).toBe(false);
+    }
+    expect((await inspectFile(Buffer.from("%PDF-1.4 junk"), "pdf")).ok).toBe(false);
+    // Made for the web and cut short: the line near its start points nowhere.
+    expect((await inspectFile(Buffer.from("%PDF-1.4\n1 0 obj\n<</Linearized 1>>\nendobj\nstartxref\r\n0\r\n%%EOF\n2 0 obj\n<<"), "pdf")).ok).toBe(false);
+    for (const size of [1, 3, 4]) expect((await inspectFile(Buffer.alloc(size, "PK"), "docx")).ok).toBe(false);
+  });
+  it("accepts a PDF that ends properly though its pages cannot be counted", async () => {
+    expect(await inspectFile(Buffer.from("%PDF-1.4\n1 0 obj\n<</Type/Catalog>>\nendobj\ntrailer\n<</Root 1 0 R>>\nstartxref\n9\n%%EOF"), "pdf")).toEqual({ ok: true, pageCount: null });
+  });
   it("accepts a real PDF and counts pages", async () => {
     const pdf = await PDFDocument.create();
     pdf.addPage();
@@ -169,6 +198,9 @@ describe("Private Unote links", () => {
   it("never mistakes a typed name for a private link", () => {
     expect(isPrivate(cleanName(`arif--${key}`))).toBe(false);
     expect(isPrivate("arif")).toBe(false);
+  });
+  it("keeps the underscores of a username", () => {
+    expect([shortName("zoe_x_"), shortName("_a_"), shortName("-Study Group!-")]).toEqual(["zoe_x_", "_a_", "study-group"]);
   });
 });
 

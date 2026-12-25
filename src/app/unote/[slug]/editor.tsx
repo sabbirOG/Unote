@@ -340,7 +340,7 @@ export function ShareEditor({ slug, initial, owner, pinKey, claimable }: { slug:
   return (
     <div className="container-page flex flex-col gap-3 py-6">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-52">
           <p className="text-sm"><Link href="/unote" className="text-muted hover:text-ink">Unote</Link> <span className="text-muted">/</span></p>
           <h1 className="truncate text-2xl font-semibold">{pageName(slug)}</h1>
         </div>

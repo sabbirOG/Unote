@@ -84,9 +84,30 @@ export const sessions = pgTable("sessions", {
   createdAt: createdAt(),
 }, (t) => [index("sessions_user_idx").on(t.userId)]);
 
+/** A browser that gets notifications while the site is closed. It ends with the session it was turned on in. */
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  endpoint: text("endpoint").primaryKey(),
+  sessionId: text("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: createdAt(),
+}, (t) => [index("push_subscriptions_session_idx").on(t.sessionId)]);
+
+/** Something that went wrong on the server, counted once for each kind, for administrators to see. */
+export const problems = pgTable("problems", {
+  key: text("key").primaryKey(),
+  place: text("place").notNull(),
+  message: text("message").notNull(),
+  count: integer("count").notNull().default(1),
+  createdAt: createdAt(),
+  lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const passwordResets = pgTable("password_resets", {
   tokenHash: text("token_hash").primaryKey(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  /** Where the link was sent. It works only while the account still has this address. */
+  email: text("email"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 
@@ -136,6 +157,8 @@ export const notes = pgTable("notes", {
   people: jsonb("people").$type<Person[]>().notNull().default([]),
   ratingSum: integer("rating_sum").notNull().default(0),
   ratingCount: integer("rating_count").notNull().default(0),
+  /** When followers were told. Kept here so that clearing notifications does not bring the news back. */
+  announcedAt: timestamp("announced_at", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   search: tsvector("search").generatedAlwaysAs((): SQL => sql`
@@ -197,7 +220,7 @@ export const comments = pgTable("comments", {
   body: text("body").notNull(),
   createdAt: createdAt(),
   editedAt: timestamp("edited_at", { withTimezone: true }),
-}, (t) => [index("comments_note_idx").on(t.noteId, t.createdAt)]);
+}, (t) => [index("comments_note_idx").on(t.noteId, t.createdAt), index("comments_user_idx").on(t.userId, t.createdAt), index("comments_parent_idx").on(t.parentId)]);
 
 export const commentVotes = pgTable("comment_votes", {
   userId: userId(),

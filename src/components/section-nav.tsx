@@ -22,7 +22,7 @@ export function SectionNav({ items, label }: { items: Item[]; label: string }) {
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
         className="card flex min-h-12 w-full items-center gap-2.5 px-4 text-left text-sm transition-colors hover:border-ink/25 lg:hidden [&>svg]:size-[1.125rem] [&>svg]:shrink-0">
         {here?.icon}
-        <span className="truncate"><span className="text-muted">{label}</span>{here && <> <span className="mx-1 text-muted/60" aria-hidden>/</span> <strong className="font-semibold">{here.label}</strong></>}</span>
+        <span className="flex min-w-0"><span className="truncate text-muted">{label}</span>{here && <> <span className="mx-2 text-muted/60" aria-hidden>/</span> <strong className="shrink-0 font-semibold">{here.label}</strong></>}</span>
         {waiting > 0 && <Badge n={waiting} />}
         <ChevronDown className={cn("text-muted transition-transform", !waiting && "ml-auto", open && "rotate-180")} aria-hidden />
       </button>

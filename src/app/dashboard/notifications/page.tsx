@@ -1,4 +1,5 @@
 import { and, desc, eq, lt } from "drizzle-orm";
+import { PushToggle } from "@/components/push-toggle";
 import { PageHeader } from "@/components/ui";
 import { db, schema } from "@/db";
 import { toNotice } from "@/lib/notifications";
@@ -15,6 +16,7 @@ export default async function Notifications() {
   return (
     <>
       <PageHeader title="Notifications" description="What people say about your work, and news from the site." />
+      <PushToggle userId={user.id} />
       <div className="mt-6">
         <NotificationList initial={list.map(toNotice)} />
       </div>

@@ -17,7 +17,7 @@ export default async function Activity() {
           <ul className="card divide-y divide-line">
             {list.map(({ a, name }) => (
               <li key={a.id} className="flex flex-wrap justify-between gap-2 px-4 py-3 text-sm">
-                <span><strong>{name ?? "Removed admin"}</strong> <code className="chip">{a.action}</code> {a.target}{a.detail && <span className="text-muted"> — {a.detail}</span>}</span>
+                <span className="min-w-0"><strong>{name ?? "Removed admin"}</strong> <code className="chip">{a.action}</code> {a.target}{a.detail && <span className="text-muted"> — {a.detail}</span>}</span>
                 <time className="text-muted" dateTime={a.createdAt.toISOString()}>{a.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC</time>
               </li>
             ))}

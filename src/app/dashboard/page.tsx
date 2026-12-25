@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, or, sql } from "drizzle-orm";
 import { Upload } from "lucide-react";
 import Link from "next/link";
 import { EmptyState, PageHeader } from "@/components/ui";
@@ -10,6 +10,9 @@ const { notes, downloads, bookmarks, reviews, comments } = schema;
 
 export default async function Overview() {
   const user = await requireUser("/dashboard");
+  // Notes under review again are open only to their uploader.
+  const shown = eq(notes.status, "approved");
+  const open = or(shown, eq(notes.ownerId, user.id));
   const [[mine], [saved], [got], activity] = await Promise.all([
     db.select({
       total: sql<number>`count(*)::int`,
@@ -17,13 +20,13 @@ export default async function Overview() {
       downloads: sql<number>`coalesce(sum(${notes.downloadCount}),0)::int`,
       likes: sql<number>`coalesce(sum(${notes.likeCount}),0)::int`,
     }).from(notes).where(eq(notes.ownerId, user.id)),
-    db.select({ n: sql<number>`count(*)::int` }).from(bookmarks).where(eq(bookmarks.userId, user.id)),
-    db.select({ n: sql<number>`count(*)::int` }).from(downloads).where(eq(downloads.userId, user.id)),
+    db.select({ n: sql<number>`count(*)::int` }).from(bookmarks).innerJoin(notes, eq(notes.id, bookmarks.noteId)).where(and(eq(bookmarks.userId, user.id), shown)),
+    db.select({ n: sql<number>`count(*)::int` }).from(downloads).innerJoin(notes, eq(notes.id, downloads.noteId)).where(and(eq(downloads.userId, user.id), shown)),
     Promise.all([
       db.select({ at: notes.createdAt, title: notes.title, slug: notes.slug }).from(notes).where(eq(notes.ownerId, user.id)).orderBy(desc(notes.createdAt)).limit(8),
-      db.select({ at: downloads.createdAt, title: notes.title, slug: notes.slug }).from(downloads).innerJoin(notes, eq(notes.id, downloads.noteId)).where(eq(downloads.userId, user.id)).orderBy(desc(downloads.createdAt)).limit(8),
-      db.select({ at: reviews.createdAt, title: notes.title, slug: notes.slug }).from(reviews).innerJoin(notes, eq(notes.id, reviews.noteId)).where(eq(reviews.userId, user.id)).orderBy(desc(reviews.createdAt)).limit(8),
-      db.select({ at: comments.createdAt, title: notes.title, slug: notes.slug }).from(comments).innerJoin(notes, eq(notes.id, comments.noteId)).where(eq(comments.userId, user.id)).orderBy(desc(comments.createdAt)).limit(8),
+      db.select({ at: downloads.createdAt, title: notes.title, slug: notes.slug }).from(downloads).innerJoin(notes, eq(notes.id, downloads.noteId)).where(and(eq(downloads.userId, user.id), open)).orderBy(desc(downloads.createdAt)).limit(8),
+      db.select({ at: reviews.createdAt, title: notes.title, slug: notes.slug }).from(reviews).innerJoin(notes, eq(notes.id, reviews.noteId)).where(and(eq(reviews.userId, user.id), open)).orderBy(desc(reviews.createdAt)).limit(8),
+      db.select({ at: comments.createdAt, title: notes.title, slug: notes.slug }).from(comments).innerJoin(notes, eq(notes.id, comments.noteId)).where(and(eq(comments.userId, user.id), open)).orderBy(desc(comments.createdAt)).limit(8),
     ]).then(([u, d, r, c]) => [
       ...u.map((x) => ({ ...x, verb: "Uploaded" })), ...d.map((x) => ({ ...x, verb: "Downloaded" })),
       ...r.map((x) => ({ ...x, verb: "Reviewed" })), ...c.map((x) => ({ ...x, verb: "Commented on" })),
@@ -46,7 +49,7 @@ export default async function Overview() {
       <ul className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-3">
         {tiles.map(([label, value, href]) => {
           const body = <><span className="block font-display text-3xl font-semibold">{formatCount(value)}</span><span className="text-sm text-muted">{label}</span></>;
-          return <li key={label}>{href ? <Link href={href} className="card block p-4 hover:border-brand/40">{body}</Link> : <div className="card p-4">{body}</div>}</li>;
+          return <li key={label}>{href ? <Link href={href} className="card block h-full p-4 hover:border-brand/40">{body}</Link> : <div className="card h-full p-4">{body}</div>}</li>;
         })}
       </ul>
       <h2 className="mt-8 mb-3 text-xl font-semibold">Recent activity</h2>

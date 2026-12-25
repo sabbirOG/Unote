@@ -2,7 +2,7 @@
 
 import { ArrowBigUp, AtSign, Bell, Check, FileText, Megaphone, MessageCircle, Reply, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState, type PointerEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
 import { GONE_EVENT, type Gone, type Notice } from "@/lib/notifications";
 import { cn, timeAgo } from "@/lib/utils";
 import { deleteAllNotifications, deleteNotification } from "@/server/actions/notifications";
@@ -32,6 +32,16 @@ function Message({ text, actor }: { text: string; actor: string }) {
   return <>{named && <strong className="font-semibold text-ink">{actor}</strong>}{rest.split(/(“[^”]*”)/).map((part, i) => (i % 2 ? <span key={i} className="font-medium text-ink">{part}</span> : part))}</>;
 }
 const FAR = 90;
+
+const never = () => () => {};
+/** How long ago, and exactly when by the reader's own clock. The server does not know their time zone, so that part is added in the browser. */
+function When({ iso }: { iso: string }) {
+  const inBrowser = useSyncExternalStore(never, () => true, () => false);
+  const at = new Date(iso);
+  const exact = inBrowser && new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(at);
+  const recent = Date.now() - at.getTime() < 7 * 86_400_000;
+  return <time dateTime={iso} suppressHydrationWarning>{(!exact || recent) && timeAgo(iso)}{exact && recent && " · "}{exact && <span className="whitespace-nowrap">{exact}</span>}</time>;
+}
 
 const gone = (what: Gone) => window.dispatchEvent(new CustomEvent(GONE_EVENT, { detail: what }));
 
@@ -71,7 +81,8 @@ export function NoticeRow({ notice, onOpen }: { notice: Notice; onOpen?: () => v
         onPointerMove={move} onPointerUp={() => end(false)} onPointerCancel={() => end(true)}
         // Links can be dragged by default, which would end the swipe.
         onDragStart={(e) => e.preventDefault()}
-        onClickCapture={(e) => { if (swiped.current) { e.preventDefault(); e.stopPropagation(); } }}
+        // A press of Enter counts as a click without a pointer, so an earlier swipe must not stop it.
+        onClickCapture={(e) => { if (swiped.current && e.detail) { e.preventDefault(); e.stopPropagation(); } }}
         style={{ transform: shift ? `translateX(${shift}px)` : undefined }}
         className={cn("group/row relative flex touch-pan-y items-center select-none", !from.current && "transition-transform", notice.read ? "bg-surface hover:bg-paper/60" : UNREAD)}
       >
@@ -85,7 +96,7 @@ export function NoticeRow({ notice, onOpen }: { notice: Notice; onOpen?: () => v
           ) : <span className={cn("grid size-11 shrink-0 place-items-center rounded-full", colour)} aria-hidden><Icon className="size-5" /></span>}
           <span className="min-w-0 flex-1 self-center">
             <span className={cn("block leading-relaxed break-words whitespace-pre-line", notice.read ? "text-muted" : "text-ink")}><Message text={notice.message} actor={notice.actor} /></span>
-            <span className="mt-0.5 block text-xs text-muted">{word} · <time dateTime={notice.createdAt} suppressHydrationWarning>{timeAgo(notice.createdAt)}</time></span>
+            <span className="mt-0.5 block text-xs text-muted">{word} · <When iso={notice.createdAt} /></span>
           </span>
         </Link>
         <button type="button" onClick={() => void remove()} aria-label="Delete notification" title="Delete"
@@ -95,16 +106,18 @@ export function NoticeRow({ notice, onOpen }: { notice: Notice; onOpen?: () => v
   );
 }
 
-/** Asks once more in place before clearing the list. Anything newer than what is shown stays. */
-export function DeleteAll({ newest, className }: { newest: number | undefined; className?: string }) {
+/** Asks once more in place before clearing the list, or only the `kinds` a filter shows. Anything newer than what is shown stays. */
+export function DeleteAll({ newest, className, kinds, what = "all" }: { newest: number | undefined; className?: string; kinds?: string[]; what?: string }) {
   const [sure, setSure] = useState(false);
   if (!newest) return null;
   return (
     <button type="button" className={cn(className, sure && "text-danger")} onBlur={() => setSure(false)} onClick={async () => {
       if (!sure) return setSure(true);
       setSure(false);
-      gone({ upTo: newest });
-      if (!(await deleteAllNotifications(newest).catch(() => false))) toast("Could not delete them. Reload and try again.", "error");
-    }}>{sure ? "Press again to delete all" : "Delete all"}</button>
+      if (!kinds) gone({ upTo: newest });
+      const went = await deleteAllNotifications(newest, kinds).catch(() => false as const);
+      if (!went) toast("Could not delete them. Reload and try again.", "error");
+      else if (kinds) gone(went);
+    }}>{sure ? `Press again to delete ${what}` : `Delete ${what}`}</button>
   );
 }

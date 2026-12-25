@@ -16,14 +16,15 @@ import { plural } from "@/lib/utils";
 import { deleteNotebook } from "@/server/actions/notebook";
 import { getUser } from "@/server/auth";
 
-const { notebooks, profiles } = schema;
+const { notebooks, profiles, users } = schema;
 
 const load = cache(async (id: string) => {
   if (!z.uuid().safeParse(id).success) return null;
   const [row] = await db
-    .select({ id: notebooks.id, ownerId: notebooks.ownerId, title: notebooks.title, pages: notebooks.pages, author: profiles.displayName, username: profiles.username })
+    .select({ id: notebooks.id, ownerId: notebooks.ownerId, title: notebooks.title, pages: notebooks.pages, updatedAt: notebooks.updatedAt, author: profiles.displayName, username: profiles.username, status: users.status })
     .from(notebooks)
     .innerJoin(profiles, eq(profiles.userId, notebooks.ownerId))
+    .innerJoin(users, eq(users.id, notebooks.ownerId))
     .where(eq(notebooks.id, id));
   return row ?? null;
 });
@@ -51,7 +52,7 @@ export default async function NotebookPage({ params }: { params: Promise<{ id: s
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold break-words">{book.title}</h1>
-          <p className="text-sm text-muted">By <Link href={`/u/${book.username}`} className="link">{book.author}</Link> · {plural(book.pages.length, "page")}</p>
+          <p className="text-sm text-muted">By {book.status === "active" ? <Link href={`/u/${book.username}`} className="link">{book.author}</Link> : book.author} · {plural(book.pages.length, "page")}</p>
         </div>
         <div className="flex gap-2">
           {!owner && <DownloadNotebook pages={book.pages} title={book.title} />}
@@ -59,7 +60,7 @@ export default async function NotebookPage({ params }: { params: Promise<{ id: s
         </div>
       </div>
       <div className="mt-5">
-        {owner ? <NotebookEditor key={book.id} id={book.id} initialTitle={book.title} initialPages={book.pages} signedIn /> : (
+        {owner ? <NotebookEditor key={book.id} id={book.id} initialTitle={book.title} initialPages={book.pages} version={book.updatedAt.getTime()} signedIn /> : (
           <div className="mx-auto max-w-3xl space-y-4">
             {book.pages.map((page, i) => <div key={i} className="overflow-hidden rounded-lg border border-line"><PagePreview page={page} label={`Page ${i + 1}`} /></div>)}
           </div>

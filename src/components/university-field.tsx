@@ -108,8 +108,12 @@ export function UniversityField({ universities, defaultValue, required, optional
           role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={open && rows[active] ? `${id}-${active}` : undefined}
           aria-invalid={Boolean(error)} aria-describedby={error || hint ? `${id}-d` : undefined}
           onFocus={(e) => { e.target.select(); show(); }} onClick={show} onKeyDown={key}
-          onChange={(e) => { show(); setText(e.target.value); setValue(""); setSearching(true); setActive(0); }}
-          className={cn("truncate", look === "soft" ? cn("h-14 w-full rounded-2xl bg-paper outline-none ring-1 transition-shadow placeholder:text-muted/60 focus:ring-2", error ? "ring-danger" : "ring-ink") : "field")} style={{ paddingLeft: "2.9rem", paddingRight: "2.9rem" }} />
+          onChange={(e) => {
+            const cleared = value && !e.target.value;
+            flushSync(() => { show(); setText(e.target.value); setValue(""); setSearching(true); setActive(0); });
+            if (cleared) onChange?.();
+          }}
+          className={cn("truncate", look === "soft" ? cn("h-14 w-full rounded-2xl bg-paper outline-none ring-1 transition-shadow placeholder:text-muted/85 focus:ring-2", error ? "ring-danger" : "ring-ink") : "field")} style={{ paddingLeft: "2.9rem", paddingRight: "2.9rem" }} />
         {text
           ? <button type="button" aria-label="Clear university" onClick={() => { flushSync(() => { setText(""); setValue(""); setSearching(true); setActive(0); }); if (value) onChange?.(); input.current?.focus(); }} className="absolute top-1/2 right-2.5 grid size-8 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-brand-soft hover:text-ink"><X className="size-4" /></button>
           : <ChevronDown className={cn("pointer-events-none absolute top-1/2 right-4 size-4 -translate-y-1/2 text-muted transition-transform", open && "rotate-180")} aria-hidden />}

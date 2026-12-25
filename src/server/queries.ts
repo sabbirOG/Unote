@@ -3,13 +3,15 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { cache } from "react";
 import { db, schema } from "@/db";
 import { PAGE_SIZE, type Sort } from "@/lib/constants";
+import type { NotebookPage } from "@/lib/notebook";
+import { param } from "@/lib/utils";
 
 const { universityDepartments, notebooks, notes, profiles, subjects, departments, universities, categories, courses, users } = schema;
 
 type CardPerson = { name: string; username: string | null };
-/** The people credited, members under their current name and username. */
-const credited = sql<CardPerson[]>`(select coalesce(jsonb_agg(jsonb_build_object('name', coalesce(m.display_name, p.item->>'name'), 'username', m.username) order by p.place), '[]'::jsonb)
-  from jsonb_array_elements(${notes.people}) with ordinality as p(item, place) left join ${profiles} m on m.user_id = (p.item->>'userId')::uuid)`
+/** The people credited, members under their current name and username. Suspended ones have no page, so no username. */
+const credited = sql<CardPerson[]>`(select coalesce(jsonb_agg(jsonb_build_object('name', coalesce(m.display_name, p.item->>'name'), 'username', case when a.id is not null then m.username end) order by p.place), '[]'::jsonb)
+  from jsonb_array_elements(${notes.people}) with ordinality as p(item, place) left join ${profiles} m on m.user_id = (p.item->>'userId')::uuid left join ${users} a on a.id = m.user_id and a.status = 'active')`
   .mapWith((value: unknown) => (typeof value === "string" ? JSON.parse(value) : value) as CardPerson[]);
 
 export const cardColumns = {
@@ -64,7 +66,8 @@ export type NoteFilters = {
 
 const popularity = sql`(${notes.downloadCount} + ${notes.likeCount} * 3 + ${notes.viewCount} * 0.1)`;
 
-export async function searchNotes(f: NoteFilters) {
+export async function searchNotes(filters: NoteFilters) {
+  const f: NoteFilters = Object.fromEntries(Object.entries(filters).map(([k, v]) => [k, param(v)]));
   const where: SQL[] = [eq(notes.status, "approved")];
   const q = f.q?.trim().slice(0, 100);
   const like = q ? `%${q.replace(/[\\%_]/g, "\\$&")}%` : "";
@@ -144,14 +147,15 @@ export const subjectCounts = () =>
     .groupBy(subjects.id)
     .orderBy(desc(approvedCount), asc(subjects.name));
 
-export const selectNotebooks = (universityId?: number) =>
-  db.select({ id: notebooks.id, title: notebooks.title, pages: notebooks.pages, author: profiles.displayName, university: universities.shortName })
+/** For cards, which draw the first page and count the rest: a whole notebook can be megabytes, so the others come back empty. */
+export const selectNotebooks = async (universityId?: number) =>
+  (await db.select({ id: notebooks.id, title: notebooks.title, first: sql<NotebookPage>`${notebooks.pages}->0`, count: sql<number>`jsonb_array_length(${notebooks.pages})`, author: profiles.displayName, university: universities.shortName })
     .from(notebooks)
     .innerJoin(profiles, eq(profiles.userId, notebooks.ownerId))
     .leftJoin(universities, eq(universities.id, notebooks.universityId))
     .where(universityId ? eq(notebooks.universityId, universityId) : undefined)
     .orderBy(desc(notebooks.updatedAt))
-    .limit(24);
+    .limit(24)).map(({ first, count, ...book }) => ({ ...book, pages: Array.from({ length: count }, (_, i): NotebookPage => (i ? [] : first)) }));
 export type NotebookCardData = Awaited<ReturnType<typeof selectNotebooks>>[number];
 
 export const universityCounts = () =>

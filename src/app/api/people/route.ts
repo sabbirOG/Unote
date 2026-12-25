@@ -1,6 +1,7 @@
 import { and, eq, ilike, or } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db, schema } from "@/db";
+import { param } from "@/lib/utils";
 import { getUser } from "@/server/auth";
 import { allow } from "@/server/rate-limit";
 
@@ -10,7 +11,7 @@ const { profiles, users } = schema;
 export async function GET(request: Request) {
   const user = await getUser();
   if (!user) return new NextResponse(null, { status: 401 });
-  const query = (new URL(request.url).searchParams.get("q") ?? "").trim().replace(/^@/, "").slice(0, 40);
+  const query = param(new URL(request.url).searchParams.get("q")).replace(/^@/, "").slice(0, 40);
   if (query.length < 2) return NextResponse.json([]);
   if (!(await allow(`people:${user.id}`, 200, 600))) return new NextResponse(null, { status: 429 });
   const like = query.replace(/[\\%_]/g, "\\$&");

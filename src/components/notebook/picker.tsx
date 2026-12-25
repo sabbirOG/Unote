@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChevronDown } from "lucide-react";
-import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 export type Option<T> = { value: T; label: string; group?: string; style?: CSSProperties; sample?: ReactNode };
@@ -15,7 +15,6 @@ export function Picker<T extends string | number>({ label, value, options, onCha
   const list = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const [alignRight, setAlignRight] = useState(false);
   const chosen = options.find((o) => o.value === value);
 
   useEffect(() => {
@@ -34,9 +33,16 @@ export function Picker<T extends string | number>({ label, value, options, onCha
     else if (item.offsetTop + item.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = item.offsetTop + item.offsetHeight - box.clientHeight + 8;
   }, [open, active]);
 
+  // Moved left as far as it takes to stay on the screen.
+  useLayoutEffect(() => {
+    const box = list.current;
+    if (!open || !box) return;
+    const over = root.current!.getBoundingClientRect().left + box.offsetWidth + 8 - document.documentElement.clientWidth;
+    box.style.left = `${-Math.max(0, over)}px`;
+  }, [open]);
+
   function show() {
     setActive(Math.max(0, options.findIndex((o) => o.value === value)));
-    setAlignRight(root.current!.getBoundingClientRect().left + 250 > document.documentElement.clientWidth);
     setOpen(true);
   }
   function choose(index: number) {
@@ -66,7 +72,7 @@ export function Picker<T extends string | number>({ label, value, options, onCha
       {open && (
         <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} onMouseDown={(e) => e.preventDefault()}
           style={{ animationDuration: "0.15s" }}
-          className={cn("rise absolute top-full z-30 mt-2 max-h-80 overflow-y-auto overscroll-contain rounded-3xl border border-line bg-surface p-2 shadow-xl [scrollbar-color:var(--color-honey)_transparent] [scrollbar-width:thin]", width, alignRight ? "right-0" : "left-0", columns === 4 && "grid grid-cols-4 gap-1")}>
+          className={cn("rise absolute top-full left-0 z-30 mt-2 max-h-80 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-3xl border border-line bg-surface p-2 shadow-xl [scrollbar-color:var(--color-honey)_transparent] [scrollbar-width:thin]", width, columns === 4 && "grid grid-cols-4 gap-1")}>
           {options.map((o, i) => (
             <Fragment key={o.value}>
               {o.group && o.group !== options[i - 1]?.group && <p role="presentation" className="px-3 pt-3 pb-1 text-xs font-semibold text-muted first:pt-1">{o.group}</p>}

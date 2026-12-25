@@ -1,16 +1,24 @@
-import { eq, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
+import { ConfirmAction } from "@/components/confirm";
 import { PageHeader } from "@/components/ui";
 import { db, schema } from "@/db";
-import { formatBytes, formatCount } from "@/lib/utils";
+import { formatBytes, formatCount, plural } from "@/lib/utils";
 import { requireAdmin } from "@/server/auth";
+import { clearProblems } from "@/server/actions/admin";
+import { backupKey } from "@/server/backup";
+import { MAIL_LIMIT, mailsToday, PROBLEM_DAYS } from "@/server/problems";
 import { subjectCounts } from "@/server/queries";
+import { storage } from "@/server/storage";
 
-const { notes, users, downloads, reviews, comments, pads } = schema;
+const { notes, users, downloads, reviews, comments, pads, problems } = schema;
+
+/** Whether last night's or today's copy of the database exists. Null when storage does not answer. */
+const backedUp = () => Promise.all([0, 1].map((day) => storage().size(backupKey(day)))).then((sizes) => sizes.some((s) => s !== null), () => null);
 
 export default async function AdminHome() {
   await requireAdmin();
   const n = sql<number>`count(*)::int`;
-  const [[totals], [u], [r], [c], [p], daily, subjects] = await Promise.all([
+  const [[totals], [u], [r], [c], [p], daily, subjects, mails, backup, troubles] = await Promise.all([
     db.select({
       total: n,
       approved: sql<number>`(count(*) filter (where ${notes.status} = 'approved'))::int`,
@@ -26,6 +34,9 @@ export default async function AdminHome() {
     db.select({ day: sql<string>`to_char(${downloads.createdAt} at time zone 'UTC', 'YYYY-MM-DD')`, n })
       .from(downloads).where(sql`${downloads.createdAt} > now() - interval '14 days'`).groupBy(sql`1`),
     subjectCounts(),
+    mailsToday(),
+    backedUp(),
+    db.select().from(problems).orderBy(desc(problems.lastAt)).limit(20),
   ]);
   const byDay = new Map(daily.map((d) => [d.day, d.n]));
   const days = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * 86_400_000).toISOString().slice(0, 10));
@@ -37,6 +48,7 @@ export default async function AdminHome() {
     ["Users", formatCount(u.n)], ["Suspended", formatCount(u.suspended)], ["Downloads", formatCount(totals.downloads)],
     ["Views", formatCount(totals.views)], ["Reviews", formatCount(r.n)], ["Comments", formatCount(c.n)],
     ["Unote pages", formatCount(p.n)], ["Storage used", formatBytes(Number(totals.bytes))],
+    ["Emails today", `${mails} of ${MAIL_LIMIT}`], ["Backup since yesterday", backup === null ? "Unknown" : backup ? "Done" : "Missing"],
   ];
 
   return (
@@ -74,6 +86,22 @@ export default async function AdminHome() {
           </ul>
         </section>
       )}
+      <section className="card mt-6 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">Problems on the server</h2>
+          {troubles.length > 0 && <ConfirmAction action={clearProblems} fields={{}} trigger="Clear" triggerLabel="Clear the list" title="Clear the list?" description="Do this once they were looked at. New ones will show up again." confirmLabel="Clear" />}
+        </div>
+        {!troubles.length ? <p className="mt-2 text-sm text-muted">None in the last {PROBLEM_DAYS} days.</p> : (
+          <ul className="mt-2 divide-y divide-line text-sm">
+            {troubles.map((t) => (
+              <li key={t.key} className="py-2.5">
+                <p className="break-words">{t.message}</p>
+                <p className="mt-0.5 text-xs text-muted">{t.place} · {plural(t.count, "time")} · last <time dateTime={t.lastAt.toISOString()}>{t.lastAt.toISOString().slice(0, 16).replace("T", " ")} UTC</time></p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </>
   );
 }

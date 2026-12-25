@@ -1,8 +1,8 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { notifyMany } from "./notify";
 
-const { follows, notifications, profiles, users } = schema;
+const { follows, notes, profiles, users } = schema;
 
 export async function followingIds(userId: string | undefined) {
   if (!userId) return new Set<string>();
@@ -22,12 +22,16 @@ export async function followCounts(userId: string) {
 
 /** Tells followers about a resource the first time it goes public, not after each edit and review. */
 export async function tellFollowers(note: { title: string; slug: string; ownerId: string }) {
-  const link = `/notes/${note.slug}`;
-  const [told] = await db.select({ id: notifications.id }).from(notifications).where(and(eq(notifications.link, link), eq(notifications.kind, "upload"))).limit(1);
-  if (told) return;
-  const [[owner], followers] = await Promise.all([
-    db.select({ name: profiles.displayName }).from(profiles).where(eq(profiles.userId, note.ownerId)),
-    db.select({ id: follows.followerId }).from(follows).innerJoin(users, eq(users.id, follows.followerId)).where(and(eq(follows.followingId, note.ownerId), eq(users.status, "active"))),
-  ]);
-  await notifyMany(followers.map((f) => f.id), `${owner.name} shared “${note.title}”.`, link, { kind: "upload", actor: owner.name });
+  try {
+    // Marking it first means that only one of two approvals at the same moment goes on.
+    const [first] = await db.update(notes).set({ announcedAt: new Date() }).where(and(eq(notes.slug, note.slug), isNull(notes.announcedAt))).returning({ id: notes.id });
+    if (!first) return;
+    const [[owner], followers] = await Promise.all([
+      db.select({ name: profiles.displayName }).from(profiles).where(eq(profiles.userId, note.ownerId)),
+      db.select({ id: follows.followerId }).from(follows).innerJoin(users, eq(users.id, follows.followerId)).where(and(eq(follows.followingId, note.ownerId), eq(users.status, "active"))),
+    ]);
+    await notifyMany(followers.map((f) => f.id), `${owner.name} shared “${note.title}”.`, `/notes/${note.slug}`, { kind: "upload", actor: owner.name });
+  } catch (err) {
+    console.error("[follows] followers not told", err);
+  }
 }

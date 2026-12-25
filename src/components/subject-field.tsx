@@ -2,7 +2,7 @@
 
 import { Check, ChevronDown, Plus, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { cn } from "@/lib/utils";
+import { cn, fit } from "@/lib/utils";
 import { useFormStateContext } from "./form";
 
 type Subject = { id: number; name: string };
@@ -92,8 +92,8 @@ export function SubjectField({ subjects, defaultValue }: { subjects: Subject[]; 
           : <ChevronDown className="pointer-events-none absolute top-1/2 right-4 size-4 -translate-y-1/2 text-muted" aria-hidden />}
         {open && (
           // Pressing in the list keeps the cursor in the search box.
-          <div onMouseDown={(e) => e.preventDefault()} className="absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-3xl border border-line bg-surface shadow-xl">
-            <ul ref={list} id={`${id}-list`} role="listbox" aria-label="Subjects" className="max-h-64 overflow-y-auto overscroll-contain p-2">
+          <div ref={fit} onMouseDown={(e) => e.preventDefault()} className="absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-3xl border border-line bg-surface shadow-xl">
+            <ul ref={list} id={`${id}-list`} role="listbox" aria-label="Subjects" className="max-h-64 overflow-y-auto overscroll-contain p-2 [scrollbar-color:var(--color-honey)_transparent] [scrollbar-width:thin]">
               {rows.map((row, i) => (
                 <li key={row.value} id={`${id}-${i}`} data-index={i} role="option" aria-selected={row.value === value} onClick={() => choose(row)} onPointerMove={() => setActive(i)}
                   className={cn("flex cursor-pointer items-center gap-2 rounded-2xl px-3 py-2 text-sm font-semibold", row.value === "new" && "border border-dashed border-line", row.value === value ? "bg-honey" : i === active && "bg-brand-soft")}>

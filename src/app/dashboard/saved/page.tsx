@@ -1,20 +1,25 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { Bookmark } from "lucide-react";
 import Link from "next/link";
 import { NoteGrid } from "@/components/note-card";
-import { EmptyState, PageHeader } from "@/components/ui";
-import { schema } from "@/db";
+import { EmptyState, PageHeader, Pagination } from "@/components/ui";
+import { db, schema } from "@/db";
+import { pageOf } from "@/lib/utils";
 import { requireUser } from "@/server/auth";
 import { selectCards } from "@/server/queries";
 
 const { notes, bookmarks } = schema;
+const SIZE = 24;
 
-export default async function Saved() {
+export default async function Saved({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const user = await requireUser("/dashboard/saved");
+  const mine = and(eq(bookmarks.noteId, notes.id), eq(bookmarks.userId, user.id));
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(notes).innerJoin(bookmarks, mine).where(eq(notes.status, "approved"));
+  const { page, pages } = pageOf((await searchParams).page, n, SIZE);
   const list = await selectCards()
-    .innerJoin(bookmarks, and(eq(bookmarks.noteId, notes.id), eq(bookmarks.userId, user.id)))
+    .innerJoin(bookmarks, mine)
     .where(eq(notes.status, "approved"))
-    .orderBy(desc(bookmarks.createdAt));
+    .orderBy(desc(bookmarks.createdAt)).limit(SIZE).offset((page - 1) * SIZE);
   return (
     <>
       <PageHeader title="Saved resources" />
@@ -24,6 +29,7 @@ export default async function Saved() {
             Press Save on any resource to keep it here.
           </EmptyState>
         )}
+        <Pagination page={page} pages={pages} href={(p) => `/dashboard/saved?page=${p}`} />
       </div>
     </>
   );

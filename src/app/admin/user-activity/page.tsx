@@ -4,7 +4,7 @@ import Link from "next/link";
 import { EmptyState, PageHeader, Pagination } from "@/components/ui";
 import { db, schema } from "@/db";
 import { USER_ACTIONS, USER_LOG_DAYS, type UserAction } from "@/lib/constants";
-import { plural } from "@/lib/utils";
+import { plural, param } from "@/lib/utils";
 import { requireAdmin } from "@/server/auth";
 
 const { userActivities, users, profiles } = schema;
@@ -15,8 +15,8 @@ export default async function UserActivity({ searchParams }: { searchParams: Pro
   await db.delete(userActivities).where(lt(userActivities.createdAt, new Date(Date.now() - USER_LOG_DAYS * 86_400_000)));
 
   const params = await searchParams;
-  const q = params.q?.trim();
-  const type = params.type && Object.hasOwn(USER_ACTIONS, params.type) ? params.type : "";
+  const q = param(params.q);
+  const type = Object.hasOwn(USER_ACTIONS, param(params.type)) ? param(params.type) : "";
   const like = q ? `%${q.replace(/[\\%_]/g, "\\$&")}%` : null;
   const where = and(
     type ? eq(userActivities.action, type) : undefined,

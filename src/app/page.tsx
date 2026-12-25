@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { ArrowRight, Check, Search } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -9,7 +9,6 @@ import { db, schema } from "@/db";
 import { absolute, pageMeta, SITE } from "@/lib/seo";
 import { formatCount } from "@/lib/utils";
 import { departmentCounts, platformStats, selectCards, subjectCounts, universityCounts } from "@/server/queries";
-import { getTaxonomy } from "@/server/queries";
 import { getUser } from "@/server/auth";
 
 const { notes } = schema;
@@ -30,14 +29,14 @@ export const metadata: Metadata = { ...pageMeta({ title: TITLE, description: DES
 
 export default async function HomePage() {
   const approved = eq(notes.status, "approved");
-  const [stats, featured, recent, subjects, universities, departments, { categories }] = await Promise.all([
+  const [stats, featured, recent, subjects, universities, departments, categories] = await Promise.all([
     platformStats(),
     selectCards().where(and(approved, eq(notes.featured, true))).orderBy(desc(notes.createdAt)).limit(3),
     selectCards().where(approved).orderBy(desc(notes.createdAt)).limit(6),
     subjectCounts(),
     universityCounts(),
     departmentCounts(),
-    getTaxonomy(),
+    db.select().from(schema.categories).orderBy(asc(schema.categories.name)),
   ]);
   const user = await getUser();
   const mine = universities.find((u) => u.id === user?.universityId);
@@ -58,7 +57,7 @@ export default async function HomePage() {
             <p className="mx-auto mt-5 max-w-2xl text-balance text-muted sm:text-lg">Find lecture notes, past papers and summaries for your course.</p>
             <form action="/notes" role="search" className="mx-auto mt-8 flex max-w-xl items-center gap-2 rounded-full bg-surface p-1.5 shadow-lg focus-within:outline-2 focus-within:outline-ink">
               <Search className="ml-3 size-5 shrink-0 text-muted" aria-hidden />
-              <input type="search" name="q" className="min-w-0 flex-1 bg-transparent py-2 outline-none placeholder:text-muted/70" placeholder="Course code, subject or topic" aria-label="Search academic resources" maxLength={100} />
+              <input type="search" name="q" className="min-w-0 flex-1 bg-transparent py-2 outline-none placeholder:text-muted/85" placeholder="Course code, subject or topic" aria-label="Search academic resources" maxLength={100} />
               <button className="btn btn-dark min-h-12 px-6">Search</button>
             </form>
             <ul className="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm text-muted">

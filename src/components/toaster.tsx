@@ -63,8 +63,8 @@ export function Toaster() {
           {t.tone === "success"
             ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-marker" aria-hidden />
             : <CircleAlert className="mt-0.5 size-4 shrink-0 text-red-300" aria-hidden />}
-          <span className="flex-1">{t.message}</span>
-          <button onClick={() => setItems((l) => l.filter((x) => x.id !== t.id))} aria-label="Dismiss" className="pointer-events-auto text-white/60 hover:text-white">
+          <span className="min-w-0 flex-1">{t.message}</span>
+          <button onClick={() => setItems((l) => l.filter((x) => x.id !== t.id))} aria-label="Dismiss" className="pointer-events-auto -m-1 p-1 text-white/60 hover:text-white">
             <X className="size-4" />
           </button>
         </div>

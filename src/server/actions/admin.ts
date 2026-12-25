@@ -1,6 +1,6 @@
 "use server";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
@@ -8,16 +8,17 @@ import { db, schema } from "@/db";
 import { HARD_MAX_UPLOAD_MB, type FormState } from "@/lib/constants";
 import { slugify } from "@/lib/utils";
 import { getUser } from "../auth";
-import { notify, notifyEveryone } from "../notify";
+import { randomId } from "../crypto";
+import { notify, notifyEveryone, tellCommentRemoved } from "../notify";
 import { tellFollowers } from "../follows";
 import { tellPeople } from "../people";
-import { publish } from "../realtime";
+import { closeLive, publish } from "../realtime";
 import { allow, TOO_MANY } from "../rate-limit";
 import { announce } from "../seo";
 import { previewKey, storage } from "../storage";
 import { isUniqueViolation, parse } from "./shared";
 
-const { users, sessions, notes, reports, comments, adminActivities, settings, universities, departments, subjects, courses, categories, pads } = schema;
+const { users, sessions, notes, reports, comments, adminActivities, settings, universities, departments, subjects, courses, categories, pads, problems } = schema;
 
 async function admin() {
   const user = await getUser();
@@ -36,6 +37,8 @@ export async function moderateNote(_: FormState, form: FormData): Promise<FormSt
     id: z.uuid(),
     op: z.enum(["approve", "reject", "feature", "unfeature", "delete"]),
     reason: z.string().trim().max(300).default(""),
+    /** When the text on the moderator's screen was last changed. */
+    seen: z.iso.datetime().optional(),
   }), form);
   if (error) return error;
   const [note] = await db.select().from(notes).where(eq(notes.id, data.id));
@@ -46,19 +49,27 @@ export async function moderateNote(_: FormState, form: FormData): Promise<FormSt
     await storage().remove(note.fileKey).catch((err) => console.error("Could not remove file", err));
     await storage().remove(previewKey(note.id)).catch((err) => console.error("Could not remove preview", err));
   } else if (data.op === "approve") {
-    await db.update(notes).set({ status: "approved", rejectionReason: "" }).where(eq(notes.id, note.id));
+    if (note.status === "approved") return { error: "This resource is already approved." };
+    // Only what was read is approved, and only the press that changed something goes on to tell people.
+    const [changed] = data.seen ? await db.update(notes).set({ status: "approved", rejectionReason: "" })
+      .where(and(eq(notes.id, note.id), ne(notes.status, "approved"), sql`date_trunc('milliseconds', ${notes.updatedAt}) = ${data.seen}::timestamptz`)).returning({ id: notes.id }) : [];
+    if (!changed) {
+      revalidatePath("/admin", "layout");
+      return { error: "This changed since you opened it. Look at it again, then approve." };
+    }
     announce(note);
     await tellPeople(note, note.people);
     await tellFollowers(note);
   } else if (data.op === "reject") {
     if (data.reason.length < 3) return { error: "Give the uploader a short reason." };
-    await db.update(notes).set({ status: "rejected", rejectionReason: data.reason, featured: false }).where(eq(notes.id, note.id));
+    const [changed] = await db.update(notes).set({ status: "rejected", rejectionReason: data.reason, featured: false }).where(and(eq(notes.id, note.id), ne(notes.status, "rejected"))).returning({ id: notes.id });
+    if (!changed) return { error: "This resource is already rejected." };
   } else {
     await db.update(notes).set({ featured: data.op === "feature" }).where(eq(notes.id, note.id));
   }
   await log(me.id, `resource.${data.op}`, note.title, data.reason);
   const news = {
-    approve: note.status === "approved" ? null : [`Your upload “${note.title}” was approved.`, `/notes/${note.slug}`],
+    approve: [`Your upload “${note.title}” was approved.`, `/notes/${note.slug}`],
     reject: [`Your upload “${note.title}” was rejected: ${data.reason}`, `/notes/${note.slug}`],
     delete: [`Your upload “${note.title}” was removed by a moderator.`, "/dashboard/uploads"],
     feature: null,
@@ -84,7 +95,10 @@ export async function manageUser(_: FormState, form: FormData): Promise<FormStat
   }[data.op];
   const [user] = await db.update(users).set(change).where(eq(users.id, data.id)).returning({ email: users.email });
   if (!user) return { error: "That user no longer exists." };
-  if (data.op === "suspend") await db.delete(sessions).where(eq(sessions.userId, data.id));
+  if (data.op === "suspend") {
+    await db.delete(sessions).where(eq(sessions.userId, data.id));
+    closeLive(data.id);
+  }
   await log(me.id, `user.${data.op}`, user.email);
   revalidatePath("/admin", "layout");
   return { ok: "User updated." };
@@ -98,20 +112,21 @@ export async function handleReport(_: FormState, form: FormData): Promise<FormSt
     op: z.enum(["dismiss", "resolve", "remove-comment", "unpublish"]),
   }), form);
   if (error) return error;
-  const [report] = await db.select().from(reports).where(eq(reports.id, data.id));
-  if (!report) return { error: "That report no longer exists." };
-
-  await db.update(reports)
+  // Closed first, so two administrators cannot both act on it and thank the reporter twice.
+  const [report] = await db.update(reports)
     .set({ status: data.op === "dismiss" ? "dismissed" : "resolved", resolvedAt: new Date() })
-    .where(eq(reports.id, report.id));
+    .where(and(eq(reports.id, data.id), eq(reports.status, "open"))).returning();
+  if (!report) return { error: "That report was already handled." };
   // Removing a comment cascades to its reports, so the status update happens first.
-  if (data.op === "remove-comment" && report.commentId) await db.delete(comments).where(eq(comments.id, report.commentId));
+  if (data.op === "remove-comment" && report.commentId) {
+    const [gone] = await db.delete(comments).where(eq(comments.id, report.commentId)).returning();
+    if (gone && gone.userId !== me.id) await tellCommentRemoved(gone);
+  }
   if (data.op === "remove-comment") after(() => publish(report.noteId, { type: "thread" }));
   if (data.op === "unpublish") {
-    await db.update(notes).set({ status: "rejected", rejectionReason: "Removed after a community report.", featured: false })
-      .where(eq(notes.id, report.noteId));
-    const [note] = await db.select({ ownerId: notes.ownerId, title: notes.title, slug: notes.slug }).from(notes).where(eq(notes.id, report.noteId));
-    if (note && note.ownerId !== me.id) await notify(note.ownerId, `Your upload “${note.title}” was removed after a community report.`, `/notes/${note.slug}`);
+    const [note] = await db.update(notes).set({ status: "rejected", rejectionReason: "Removed after a community report.", featured: false })
+      .where(and(eq(notes.id, report.noteId), ne(notes.status, "rejected"))).returning({ ownerId: notes.ownerId, title: notes.title, slug: notes.slug });
+    if (note && note.ownerId !== me.id) await notify(note.ownerId, `Your upload “${note.title}” was removed after a community report.`, `/notes/${note.slug}`, { kind: "rejected" });
   }
   await log(me.id, `report.${data.op}`, `Report #${report.id}`);
   if (report.reporterId && report.reporterId !== me.id) {
@@ -144,16 +159,24 @@ export async function saveTaxonomy(_: FormState, form: FormData): Promise<FormSt
   );
   if (error) return error;
   const label = "title" in data ? data.title : (data as { name: string }).name;
-  const values = type.data === "course" ? data : { ...data, slug: slugify(label) };
-  if ("slug" in values && !values.slug) return { error: "Use a name with letters or numbers." };
-
   const table = TAXONOMY[type.data];
+  const TAKEN: FormState = { error: "An entry with that name or code already exists." };
+  // Addresses do not show every clash: a course may have no university, and other scripts have no letters for one.
+  const same = "title" in data ? and(eq(courses.code, data.code), sql`${courses.universityId} is not distinct from ${data.universityId}`) : sql`lower(${(table as typeof subjects).name}) = lower(${label})`;
+  const [other] = await db.select({ id: table.id }).from(table).where(and(same, id ? ne(table.id, id) : undefined)).limit(1);
+  if (other) return TAKEN;
   try {
-    // Each branch writes values validated for exactly that table.
-    if (id) await db.update(table).set(values as never).where(eq(table.id, id));
-    else await db.insert(table).values(values as never);
+    // Each branch writes values validated for exactly that table. An entry keeps its address when renamed.
+    if (id) await db.update(table).set(data as never).where(eq(table.id, id));
+    else if (type.data === "course") await db.insert(table).values(data as never);
+    else {
+      const slug = slugify(label) || `${type.data}-${randomId(6)}`;
+      const [made] = await db.insert(table).values({ ...data, slug } as never).onConflictDoNothing().returning({ id: table.id });
+      // "Go++" shortens to the same address as "Go".
+      if (!made) await db.insert(table).values({ ...data, slug: `${slug}-${randomId(4)}` } as never);
+    }
   } catch (err) {
-    if (isUniqueViolation(err)) return { error: "An entry with that name or code already exists." };
+    if (isUniqueViolation(err)) return TAKEN;
     throw err;
   }
   await log(me.id, `${type.data}.${id ? "update" : "create"}`, label);
@@ -210,6 +233,16 @@ export async function sendAnnouncement(_: FormState, form: FormData): Promise<Fo
   await log(me.id, "announcement.send", `${count} members`, data.message);
   revalidatePath("/admin", "layout");
   return { ok: `Sent to ${count} members.` };
+}
+
+/** Empties the list of problems once they were looked at. */
+export async function clearProblems(): Promise<FormState> {
+  const me = await admin();
+  if (!me) return DENIED;
+  await db.delete(problems);
+  await log(me.id, "problems.clear", "Problems");
+  revalidatePath("/admin");
+  return { ok: "List cleared." };
 }
 
 export async function deleteShare(_: FormState, form: FormData): Promise<FormState> {

@@ -77,7 +77,7 @@ function FilePicker({ maxMb, onPicked }: { maxMb: number; onPicked: (name: strin
   function pick(files: File[]) {
     if (!files.length) return;
     if (files.every(isPhoto)) {
-      setUpload({ phase: "idle" });
+      setUpload({ phase: "idle", error: photos.length + files.length > MAX_PHOTOS ? `Only the first ${MAX_PHOTOS} photos were kept. Upload the rest as another resource.` : undefined });
       setPhotos((current) => [...current, ...files].slice(0, MAX_PHOTOS));
     } else if (files.length === 1) void start(files[0]);
     else setUpload({ phase: "idle", error: "Choose one document, or several photos." });
@@ -243,7 +243,7 @@ export function NoteForm({ taxonomy, maxMb, note, university }: { taxonomy: Taxo
       {!note && (
         <div>
           <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" name="rights" className="mt-1 size-4 accent-brand" />
+            <input type="checkbox" name="rights" className="mt-1 size-4 shrink-0 accent-brand" />
             <span>I wrote this or have permission to share it, and it follows the community guidelines.</span>
           </label>
           <FieldError name="rights" />

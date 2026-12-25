@@ -1,18 +1,21 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { Pencil, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { ConfirmAction } from "@/components/confirm";
-import { EmptyState, PageHeader, StatusBadge } from "@/components/ui";
+import { EmptyState, PageHeader, Pagination, StatusBadge } from "@/components/ui";
 import { db, schema } from "@/db";
-import { formatDate, plural } from "@/lib/utils";
+import { formatDate, pageOf, plural } from "@/lib/utils";
 import { deleteNote } from "@/server/actions/notes";
 import { requireUser } from "@/server/auth";
 
 const { notes } = schema;
+const SIZE = 20;
 
-export default async function MyUploads() {
+export default async function MyUploads({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const user = await requireUser("/dashboard/uploads");
-  const list = await db.select().from(notes).where(eq(notes.ownerId, user.id)).orderBy(desc(notes.createdAt));
+  const [{ n: total }] = await db.select({ n: sql<number>`count(*)::int` }).from(notes).where(eq(notes.ownerId, user.id));
+  const { page, pages } = pageOf((await searchParams).page, total, SIZE);
+  const list = await db.select().from(notes).where(eq(notes.ownerId, user.id)).orderBy(desc(notes.createdAt)).limit(SIZE).offset((page - 1) * SIZE);
   return (
     <>
       <PageHeader title="My uploads" actions={<Link href="/upload" className="btn btn-primary"><Upload className="size-4" />Upload</Link>} />
@@ -34,6 +37,7 @@ export default async function MyUploads() {
             ))}
           </ul>
         )}
+        <Pagination page={page} pages={pages} href={(p) => `/dashboard/uploads?page=${p}`} />
       </div>
     </>
   );

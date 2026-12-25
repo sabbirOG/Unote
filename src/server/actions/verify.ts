@@ -13,7 +13,7 @@ import { publish } from "../realtime";
 import { sendVerification } from "../verify";
 import { go, isUniqueViolation } from "./shared";
 
-const { users, emailVerifications } = schema;
+const { users, emailVerifications, passwordResets } = schema;
 
 /** Works in any browser, since the email is often opened on another device. */
 export async function confirmEmail(_: FormState, form: FormData): Promise<FormState> {
@@ -52,7 +52,11 @@ export async function correctEmail(_: FormState, form: FormData): Promise<FormSt
   if (!email.success) return { error: "Enter a valid email address." };
   if (!(await allow(`verify-send:${me.id}`, 5, 3600))) return { error: TOO_MANY };
   try {
-    await db.update(users).set({ email: email.data }).where(and(eq(users.id, me.id), isNull(users.emailVerifiedAt)));
+    await db.transaction(async (tx) => {
+      await tx.update(users).set({ email: email.data }).where(and(eq(users.id, me.id), isNull(users.emailVerifiedAt)));
+      // Links sent to the old address prove nothing about the new one.
+      await tx.delete(passwordResets).where(eq(passwordResets.userId, me.id));
+    });
   } catch (err) {
     if (isUniqueViolation(err)) return { error: "That email already has an account." };
     throw err;

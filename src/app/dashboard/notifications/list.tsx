@@ -22,6 +22,7 @@ const FILTERS = {
   News: ["announcement", "warning", "info"],
 };
 type Filter = keyof typeof FILTERS;
+const ALL_OF: Record<Filter, string> = { Comments: "all comments", People: "all about people", Notes: "all about notes", News: "all news" };
 const TABS = [[null, Inbox], ["Comments", MessageCircle], ["People", Users], ["Notes", FileText], ["News", Megaphone]] as const;
 
 /** Counted in hours rather than calendar days, so server and browser agree whatever the time zone. */
@@ -95,7 +96,7 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
       {!shown.length && <p className="px-5 py-14 text-center text-sm text-muted">Nothing here yet.</p>}
       <div className="flex items-center justify-between gap-3 bg-paper/50 py-2 pr-3 pl-5 text-xs text-muted">
         <p>Notifications are kept for 90 days.</p>
-        <DeleteAll newest={items[0].id} className="shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold text-muted hover:bg-danger-soft hover:text-danger" />
+        <DeleteAll key={filter} newest={shown[0]?.id} kinds={filter ? FILTERS[filter] : undefined} what={filter ? ALL_OF[filter] : undefined} className="shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold text-muted hover:bg-danger-soft hover:text-danger" />
       </div>
     </div>
   );

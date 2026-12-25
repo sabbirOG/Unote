@@ -15,11 +15,11 @@ export const metadata: Metadata = { title: "People", robots: { index: false } };
 export default async function PeoplePage({ params }: { params: Promise<{ username: string; list: string }> }) {
   const { username, list } = await params;
   if (list !== "followers" && list !== "following") notFound();
-  const [person] = await db.select({ id: users.id, name: profiles.displayName, username: profiles.username }).from(profiles)
-    .innerJoin(users, eq(users.id, profiles.userId)).where(and(eq(profiles.username, username.toLowerCase()), eq(users.status, "active")));
-  if (!person) notFound();
-  const [mine, theirs] = list === "followers" ? [follows.followingId, follows.followerId] : [follows.followerId, follows.followingId];
+  const [person] = await db.select({ id: users.id, name: profiles.displayName, username: profiles.username, status: users.status }).from(profiles)
+    .innerJoin(users, eq(users.id, profiles.userId)).where(eq(profiles.username, username.toLowerCase()));
   const me = await getUser();
+  if (!person || (person.status !== "active" && me?.role !== "admin")) notFound();
+  const [mine, theirs] = list === "followers" ? [follows.followingId, follows.followerId] : [follows.followerId, follows.followingId];
   const people = await db.select({ id: users.id, name: profiles.displayName, username: profiles.username, university: universities.name }).from(follows)
     .innerJoin(users, eq(users.id, theirs)).innerJoin(profiles, eq(profiles.userId, users.id)).leftJoin(universities, eq(universities.id, profiles.universityId))
     .where(and(eq(mine, person.id), eq(users.status, "active"))).orderBy(desc(follows.createdAt)).limit(200);

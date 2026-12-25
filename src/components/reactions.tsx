@@ -36,7 +36,8 @@ function SaveToggle({ noteId, active, signedIn, slug }: { noteId: string; active
 
 export function Reactions({ noteId, slug, saved, votes, signedIn }: { noteId: string; slug: string; saved: boolean; votes: Tally; signedIn: boolean }) {
   return (
-    <div className="flex flex-wrap gap-2">
+    // No box of its own, so these wrap together with the buttons around them.
+    <div className="contents">
       <Votes target="note" id={noteId} tally={votes} large />
       <SaveToggle noteId={noteId} slug={slug} signedIn={signedIn} active={saved} />
       <ShareButton />

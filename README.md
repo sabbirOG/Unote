@@ -92,17 +92,23 @@ The browser tests use a throwaway database in `.data/e2e`. To run them against a
 
 ## Known limitations
 
-- No email verification at sign-up.
 - No virus scanning. Uploads are checked for type and size, and moderation is the other safeguard.
 - Word, PowerPoint and Excel files are download-only; PDF, text and Markdown have previews.
 - Search covers titles, descriptions, keywords and metadata, not the text inside files.
-- A file uploaded but never published stays in storage. Add a lifecycle rule or periodic cleanup.
 - New Unote pages need a PIN. Older ones without a PIN are open to anyone who has or guesses the address.
 - The terms and privacy pages are starting drafts and need legal review.
 
+## Notifications with the site closed
+
+Members turn them on for each device under Dashboard → Notifications. They use the browsers' own free delivery services, and the keys are made on first use and kept in the `settings` table. iPhones need the site on the home screen first.
+
+## When something breaks
+
+Admin → Statistics lists server errors, emails sent today and whether last night's backup exists. Administrators are notified when a backup or email fails. Uploads that were never published are removed after a day.
+
 ## Backups
 
-A copy of the database is written every night to `backups/<date>.json.gz` in the upload bucket and kept for 30 days. Administrators can also download one from Admin → Settings. Uploaded files are not included.
+A copy of the database is written every night to `backups/<date>.json.gz` in the upload bucket and kept for 30 days. The same run deletes expired sessions, links and rate-limit counts, and notifications and member activity older than 90 days. Administrators can also download one from Admin → Settings. Uploaded files are not included.
 
 To restore into an empty database, set `DATABASE_URL` to it, then:
 
@@ -119,5 +125,7 @@ npm run db:restore -- path/to/backup.json.gz
 npx wrangler deploy -c realtime/wrangler.jsonc
 npx wrangler secret put REALTIME_SECRET -c realtime/wrangler.jsonc
 ```
+
+Deploy it again whenever `realtime/worker.js` changes. The site and the Worker keep working with an older version of each other, but only the current Worker ends live connections when someone logs out.
 
 Then set `REALTIME_URL` (the Worker address) and the same `REALTIME_SECRET` on the site, and redeploy.

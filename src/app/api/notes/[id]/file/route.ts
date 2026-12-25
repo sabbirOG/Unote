@@ -1,7 +1,9 @@
 import { eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { db, schema } from "@/db";
 import { FILE_TYPES } from "@/lib/constants";
+import { downloadName } from "@/lib/utils";
 import { logUser } from "@/server/activity";
 import { getUser } from "@/server/auth";
 import { canView } from "@/server/queries";
@@ -22,7 +24,7 @@ function partOf(header: string | null, size: number) {
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/.test(id)) return new NextResponse("Not found", { status: 404 });
+  if (!z.uuid().safeParse(id).success) return new NextResponse("Not found", { status: 404 });
   const [note] = await db.select().from(notes).where(eq(notes.id, id));
   const user = await getUser();
   if (!note || !canView(note, user)) return new NextResponse("Not found", { status: 404 });
@@ -40,17 +42,28 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const range = preview ? partOf(request.headers.get("range"), note.fileSize) : null;
   const who = user?.id ?? (await clientIp());
   if (!(await allow(range ? `part:${who}` : `file:${who}`, range ? 3000 : 240, 600))) return new NextResponse("Too many requests", { status: 429 });
-  if (!range && (await storage().size(note.fileKey)) === null) return new NextResponse("File is missing", { status: 410 });
+  let file: ReadableStream;
+  try {
+    if (!range && (await storage().size(note.fileKey)) === null) return new NextResponse("File is missing", { status: 410 });
+    file = await storage().stream(note.fileKey, range ?? undefined);
+  } catch (err) {
+    console.error("[file] storage did not answer", note.fileKey, err);
+    return new NextResponse("The file cannot be reached right now. Try again in a moment.", { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
 
-  if (download && note.status === "approved") {
-    await db.insert(downloads).values({ noteId: note.id, userId: user?.id ?? null });
-    await db.update(notes).set({ downloadCount: sql`${notes.downloadCount} + 1` }).where(eq(notes.id, note.id));
+  // Counted once there is a file to send. Asking only for the headers is not a download.
+  if (download && note.status === "approved" && request.method === "GET") {
+    await db.transaction(async (tx) => {
+      await tx.insert(downloads).values({ noteId: note.id, userId: user?.id ?? null });
+      await tx.update(notes).set({ downloadCount: sql`${notes.downloadCount} + 1` }).where(eq(notes.id, note.id));
+    });
     if (user) await logUser(user.id, "resource.download", note.title);
   }
 
-  const ascii = note.fileName.replace(/[^\x20-\x7e]/g, "_");
+  const name = downloadName(note.fileName, note.fileExt);
+  const ascii = name.replace(/[^\x20-\x7e]/g, "_");
   const inlineSafe = ["pdf", "txt", "md"].includes(note.fileExt);
-  return new NextResponse(await storage().stream(note.fileKey, range ?? undefined), {
+  return new NextResponse(file, {
     status: range ? 206 : 200,
     headers: {
       "Content-Type": (!preview && FILE_TYPES[note.fileExt]?.mime) || "application/octet-stream",
@@ -58,7 +71,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       ...(preview && { "Accept-Ranges": "bytes" }),
       ...(range && { "Content-Range": `bytes ${range.start}-${range.end}/${note.fileSize}` }),
       ...(!preview && {
-        "Content-Disposition": `${download || !inlineSafe ? "attachment" : "inline"}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(note.fileName)}`,
+        "Content-Disposition": `${download || !inlineSafe ? "attachment" : "inline"}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
       }),
       "Cache-Control": "private, no-store",
       "Content-Security-Policy": "default-src 'none'; sandbox",
