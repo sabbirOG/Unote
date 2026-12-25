@@ -67,6 +67,9 @@
 
 dialog { @apply m-auto w-[min(28rem,calc(100vw-2rem))] rounded-3xl border border-line bg-surface p-6 text-ink shadow-2xl; }
 dialog::backdrop { background: #16171d80; }
+/* The page behind the menu, or any dialog, stays where it is. The gutter stops it shifting sideways on computers. */
+html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
+dialog { overscroll-behavior: contain; }
 
 /* The narrow-screen menu is a dialog too, covering the whole screen. */
 dialog.sheet { @apply m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto rounded-none border-0 bg-paper p-0; }

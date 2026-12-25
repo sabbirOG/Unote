@@ -137,7 +137,7 @@ export function LiveBell({ initial }: { initial: number }) {
       </Link>
       {open && (
         <div role="dialog" aria-label="Notifications" className="fixed inset-x-2 top-16 z-50 overflow-hidden rounded-3xl border border-line bg-surface text-ink shadow-xl sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-96">
-          <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+          <div className="flex items-center justify-between gap-2 border-b border-line px-5 py-3.5">
             <h2 className="text-lg font-semibold">Notifications</h2>
             <button type="button" className="link text-sm" onClick={readAll} disabled={!count}>Mark all as read</button>
           </div>
@@ -150,7 +150,7 @@ export function LiveBell({ initial }: { initial: number }) {
             {items?.length === 0 && <li className="px-4 py-8 text-center text-sm text-muted">Nothing yet.</li>}
             {!items && <li className="px-4 py-8 text-center text-sm text-muted">Loading…</li>}
           </ul>
-          <div className="flex items-center justify-between border-t border-line px-4 py-3 text-sm font-semibold">
+          <div className="flex items-center justify-between border-t border-line px-5 py-3 text-sm font-semibold">
             <Link href="/dashboard/notifications" onClick={() => setOpen(false)} className="hover:underline">See all</Link>
             <DeleteAll newest={items?.[0]?.id} className="hover:underline" />
           </div>

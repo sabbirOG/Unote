@@ -14,7 +14,7 @@ export default async function Notifications() {
     .orderBy(desc(notifications.createdAt), desc(notifications.id)).limit(50);
   return (
     <>
-      <PageHeader title="Notifications" description="Comments, replies, upvotes and reviews of your uploads." />
+      <PageHeader title="Notifications" description="What people say about your work, and news from the site." />
       <div className="mt-6">
         <NotificationList initial={list.map(toNotice)} />
       </div>

@@ -1,32 +1,43 @@
 "use client";
 
-import { ArrowBigUp, AtSign, Bell, Check, FileText, Megaphone, MessageCircle, Reply, Trash2, UserPlus, X } from "lucide-react";
+import { ArrowBigUp, AtSign, Bell, Check, FileText, Megaphone, MessageCircle, Reply, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState, type PointerEvent } from "react";
 import { GONE_EVENT, type Gone, type Notice } from "@/lib/notifications";
 import { cn, timeAgo } from "@/lib/utils";
 import { deleteAllNotifications, deleteNotification } from "@/server/actions/notifications";
 import { toast } from "./toaster";
+import { Avatar } from "./ui";
 
+// Icon, its colours, and the word shown beside the time.
 const KINDS = {
-  comment: [MessageCircle, "bg-brand text-white"],
-  reply: [Reply, "bg-brand text-white"],
-  follow: [UserPlus, "bg-brand text-white"],
-  upload: [FileText, "bg-brand text-white"],
-  mention: [AtSign, "bg-brand text-white"],
-  upvote: [ArrowBigUp, "bg-marker text-ink"],
-  approved: [Check, "bg-success text-white"],
-  rejected: [X, "bg-danger text-white"],
-  announcement: [Megaphone, "bg-ink text-white"],
-  info: [Bell, "bg-ink text-white"],
+  comment: [MessageCircle, "bg-brand text-white", "Comment"],
+  reply: [Reply, "bg-brand text-white", "Reply"],
+  mention: [AtSign, "bg-brand text-white", "Reference"],
+  follow: [UserPlus, "bg-ink text-white", "Follower"],
+  upvote: [ArrowBigUp, "bg-marker text-ink", "Upvote"],
+  upload: [FileText, "bg-ink text-white", "New note"],
+  approved: [Check, "bg-success text-white", "Approved"],
+  rejected: [X, "bg-danger text-white", "Not approved"],
+  warning: [TriangleAlert, "bg-danger text-white", "Warning"],
+  announcement: [Megaphone, "bg-ink text-white", "Announcement"],
+  info: [Bell, "bg-ink text-white", "NotesforNotes"],
 } as const;
+const UNREAD = "bg-[color-mix(in_srgb,var(--color-brand-soft)_32%,var(--color-surface))]";
+
+/** The message with the person and the “title” standing out, so a list can be scanned. */
+function Message({ text, actor }: { text: string; actor: string }) {
+  const named = actor && text.startsWith(actor);
+  const rest = named ? text.slice(actor.length) : text;
+  return <>{named && <strong className="font-semibold text-ink">{actor}</strong>}{rest.split(/(“[^”]*”)/).map((part, i) => (i % 2 ? <span key={i} className="font-medium text-ink">{part}</span> : part))}</>;
+}
 const FAR = 90;
 
 const gone = (what: Gone) => window.dispatchEvent(new CustomEvent(GONE_EVENT, { detail: what }));
 
 /** One notification: who, what happened, how long ago, and a dot while unread. Swipe sideways to delete. */
 export function NoticeRow({ notice, onOpen }: { notice: Notice; onOpen?: () => void }) {
-  const [Icon, colour] = KINDS[notice.kind as keyof typeof KINDS] ?? KINDS.info;
+  const [Icon, colour, word] = KINDS[notice.kind as keyof typeof KINDS] ?? KINDS.info;
   const [shift, setShift] = useState(0);
   const from = useRef<{ x: number; y: number; id: number } | null>(null);
   const swiped = useRef(false);
@@ -62,22 +73,23 @@ export function NoticeRow({ notice, onOpen }: { notice: Notice; onOpen?: () => v
         onDragStart={(e) => e.preventDefault()}
         onClickCapture={(e) => { if (swiped.current) { e.preventDefault(); e.stopPropagation(); } }}
         style={{ transform: shift ? `translateX(${shift}px)` : undefined }}
-        className={cn("relative flex touch-pan-y items-center select-none", !from.current && "transition-transform", notice.read ? "bg-surface" : "bg-brand-soft")}
+        className={cn("group/row relative flex touch-pan-y items-center select-none", !from.current && "transition-transform", notice.read ? "bg-surface hover:bg-paper/60" : UNREAD)}
       >
-        <Link href={notice.link} onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-sm hover:underline">
-          <span className="relative shrink-0">
-            <span className="grid size-11 place-items-center rounded-full bg-honey text-base font-bold" aria-hidden>
-              {notice.actor ? notice.actor.trim()[0]?.toUpperCase() : <Bell className="size-5" />}
+        {!notice.read && <span className="absolute inset-y-0 left-0 w-1 bg-marker"><span className="sr-only">Unread</span></span>}
+        <Link href={notice.link} onClick={onOpen} className="flex min-w-0 flex-1 items-start gap-3.5 py-4 pl-5 text-sm">
+          {notice.actor ? (
+            <span className="relative shrink-0" aria-hidden>
+              <Avatar name={notice.actor} className="size-11 text-sm" />
+              <span className={cn("absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full ring-2 ring-surface", colour)}><Icon className="size-3" /></span>
             </span>
-            <span className={cn("absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full border-2 border-surface", colour)} aria-hidden><Icon className="size-3" /></span>
+          ) : <span className={cn("grid size-11 shrink-0 place-items-center rounded-full", colour)} aria-hidden><Icon className="size-5" /></span>}
+          <span className="min-w-0 flex-1 self-center">
+            <span className={cn("block leading-relaxed break-words whitespace-pre-line", notice.read ? "text-muted" : "text-ink")}><Message text={notice.message} actor={notice.actor} /></span>
+            <span className="mt-0.5 block text-xs text-muted">{word} · <time dateTime={notice.createdAt} suppressHydrationWarning>{timeAgo(notice.createdAt)}</time></span>
           </span>
-          <span className="min-w-0 flex-1">
-            <span className={cn("block break-words whitespace-pre-line", !notice.read && "font-semibold")}>{notice.message}</span>
-            <time dateTime={notice.createdAt} className="text-xs text-muted" suppressHydrationWarning>{timeAgo(notice.createdAt)}</time>
-          </span>
-          {!notice.read && <span className="size-2.5 shrink-0 rounded-full bg-brand"><span className="sr-only">Unread</span></span>}
         </Link>
-        <button type="button" onClick={() => void remove()} aria-label="Delete notification" title="Delete" className="m-2 grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-honey hover:text-ink"><X className="size-4" /></button>
+        <button type="button" onClick={() => void remove()} aria-label="Delete notification" title="Delete"
+          className="m-2 mr-3 grid size-8 shrink-0 place-items-center rounded-full text-muted transition-opacity group-hover/row:opacity-100 hover:bg-sunken hover:text-ink focus-visible:opacity-100 pointer-fine:opacity-0"><X className="size-4" /></button>
       </div>
     </div>
   );

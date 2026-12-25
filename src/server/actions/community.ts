@@ -228,14 +228,22 @@ export async function reportContent(_: FormState, form: FormData): Promise<FormS
   if (error) return error;
   const note = await approvedNote(data.noteId);
   if (!note) return { error: "This resource is not available." };
+  let author = note.ownerId;
   if (data.commentId) {
-    const [comment] = await db.select({ noteId: comments.noteId }).from(comments).where(eq(comments.id, data.commentId));
+    const [comment] = await db.select({ noteId: comments.noteId, userId: comments.userId }).from(comments).where(eq(comments.id, data.commentId));
     if (comment?.noteId !== note.id) return { error: "That comment no longer exists." };
+    author = comment.userId;
   }
   if (!(await allow(`report:${user?.id ?? (await clientIp())}`, 10, 3600))) return { error: TOO_MANY };
   // Without an account, one report from each device about each thing.
   if (!user && !(await allow(`report-device:${await claimDevice()}:${data.commentId ?? note.id}`, 1, 30 * 86_400))) return { error: "You have already reported this. A moderator will review it." };
   await db.insert(reports).values({ ...data, reporterId: user?.id ?? null });
   if (user) await logUser(user.id, "report.send", note.title);
+  // The author is warned once a month at most about the same thing, so reports cannot be used to pester them,
+  // and never learns who sent it or what they wrote.
+  if (author !== user?.id) {
+    await notifyOnce(author, `Your ${data.commentId ? "comment on" : "upload"} “${note.title}” was reported. A moderator will look at it. If it breaks the community guidelines, it will be removed.`,
+      data.commentId ? `/notes/${note.slug}#comments` : `/notes/${note.slug}`, { kind: "warning" }, 30);
+  }
   return { ok: "Thank you. A moderator will review your report." };
 }

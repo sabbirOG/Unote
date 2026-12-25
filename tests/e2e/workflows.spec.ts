@@ -870,6 +870,17 @@ test("members follow each other and hear about new uploads", async ({ browser })
   await omar.goto("/dashboard/notifications");
   await expect(omar.getByRole("link", { name: /Sample Admin shared “Exam week tips”/ })).toHaveCount(1);
 
+  await omar.screenshot({ path: "test-results/shots/notifications_page.png" });
+  await omar.getByRole("button", { name: /^Comments/ }).click();
+  await expect(omar.getByRole("link", { name: /Sample Admin shared “Exam week tips”/ })).toHaveCount(0);
+  await omar.getByRole("button", { name: /^Notes/ }).click();
+  await expect(omar.getByRole("link", { name: /Sample Admin shared “Exam week tips”/ })).toHaveCount(1);
+  await omar.getByRole("button", { name: /^All/ }).click();
+  await omar.setViewportSize({ width: 375, height: 720 });
+  expect(await omar.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await omar.screenshot({ path: "test-results/shots/notifications_phone.png" });
+  await omar.setViewportSize({ width: 1280, height: 720 });
+
   // Followed from a note, unfollowed from the list.
   await omar.goto(admin.url().split("?")[0]);
   await expect(omar.getByRole("button", { name: "Following Sample Admin" })).toBeVisible();
@@ -1079,9 +1090,23 @@ test("the side menu reaches every feature on a phone", { tag: "@apart" }, async 
   await expect(page).toHaveURL(/\/notes\?q=calculus/);
   await expect(menu).toBeHidden();
 
+  // The page behind stays still while the menu is open, and scrolls again once it is closed.
+  await page.goto("/terms");
+  const at = () => page.evaluate(() => Math.round(window.scrollY));
+  await page.mouse.move(180, 400);
+  await page.mouse.wheel(0, 500);
+  await expect.poll(at).toBeGreaterThan(300);
+  await page.waitForTimeout(400);
+  const before = await at();
   await open.click();
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 600);
+  await page.waitForTimeout(500);
+  expect(await at()).toBe(before);
   await menu.getByRole("button", { name: "Close menu" }).click();
   await expect(menu).toBeHidden();
+  expect(await at()).toBe(before);
+  await page.mouse.wheel(0, 400);
+  await expect.poll(at).toBeGreaterThan(before + 200);
 });
 
 test("photos taken on a phone become a PDF resource", { tag: "@apart" }, async ({ browser }) => {
@@ -1725,6 +1750,14 @@ test("visitors vote once per device and can report, but need an account to publi
   await admin.goto("/admin/reports");
   await expect(admin.getByRole("listitem").filter({ hasText: "CPU scheduling algorithms compared" }).getByText("by a visitor without an account")).toBeVisible();
   await admin.screenshot({ path: "test-results/shots/guest_report.png" });
+
+  // The author is warned once, without a word on who reported it.
+  const by = (await visitor.locator('header a[href^="/u/"]').first().getAttribute("href"))!.includes("maya") ? "maya" : "omar";
+  const author = await session(browser, `${by}@unote.test`);
+  await author.goto("/dashboard/notifications");
+  await expect(author.getByRole("listitem").filter({ hasText: "“CPU scheduling algorithms compared” was reported." })).toHaveCount(1);
+  await expect(author.getByText("Warning ·")).toBeVisible();
+  await author.screenshot({ path: "test-results/shots/report_warning.png" });
 
   await visitor.goto("/notebook/new");
   await expect(visitor.getByRole("link", { name: "Log in to publish" })).toBeVisible();

@@ -93,7 +93,7 @@ const sections: PolicySection[] = [
     </ul>
   </> },
   { id: "report", title: "How to report a problem", body: <>
-    <p>Press Report on the resource or comment, choose a reason and add details. The author is not told who reported it. For a notebook, a Unote page or a profile, contact us and include its address.</p>
+    <p>Press Report on the resource or comment, choose a reason and add details. The author is told that it was reported, but never by whom. For a notebook, a Unote page or a profile, contact us and include its address.</p>
     <p>Report things because they break these guidelines, not because you disagree with them. Please do not argue with or go after the person yourself.</p>
   </> },
   { id: "enforcement", title: "What happens when rules are broken", body: <>

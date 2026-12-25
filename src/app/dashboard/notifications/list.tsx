@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { DeleteAll, NoticeRow } from "@/components/notice-row";
 import { EmptyState } from "@/components/ui";
 import { GONE_EVENT, isGone, NOTICE_EVENT, READ_EVENT, SYNC_EVENT, type Gone, type Notice } from "@/lib/notifications";
+import { cn } from "@/lib/utils";
 import { markNotificationsRead } from "@/server/actions/notifications";
 
 /** Adds new arrivals; ones already shown keep their highlight while they are being read. */
@@ -14,8 +15,23 @@ const merge = (list: Notice[], more: Notice[]) => {
   return fresh.length ? [...fresh, ...list].sort((a, b) => b.id - a.id).slice(0, 50) : list;
 };
 
+const FILTERS = {
+  Comments: ["comment", "reply"],
+  People: ["upvote", "follow", "mention"],
+  Notes: ["upload", "approved", "rejected"],
+  News: ["announcement", "warning", "info"],
+};
+type Filter = keyof typeof FILTERS;
+
+/** Counted in hours rather than calendar days, so server and browser agree whatever the time zone. */
+function age(iso: string) {
+  const hours = (Date.now() - new Date(iso).getTime()) / 3_600_000;
+  return hours < 24 ? "Last 24 hours" : hours < 168 ? "Last 7 days" : "Earlier";
+}
+
 export function NotificationList({ initial }: { initial: Notice[] }) {
   const [items, setItems] = useState(initial);
+  const [filter, setFilter] = useState<Filter | null>(null);
 
   useEffect(() => {
     const one = (e: Event) => setItems((list) => merge(list, [(e as CustomEvent<Notice>).detail]));
@@ -46,16 +62,38 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
   }, [items]);
 
   if (!items.length) {
-    return <EmptyState icon={<Bell className="size-5" />} title="Nothing yet">You will hear here when someone comments on, replies to or upvotes your work, or an upload is reviewed.</EmptyState>;
+    return <div className="max-w-3xl"><EmptyState icon={<Bell className="size-5" />} title="Nothing yet">You will hear here when someone comments on, replies to or upvotes your work, or an upload is reviewed.</EmptyState></div>;
   }
+  const shown = items.filter((i) => !filter || FILTERS[filter].includes(i.kind));
+  const groups = Object.entries(Object.groupBy(shown, (i) => age(i.createdAt)));
   return (
-    <>
-      <div className="mb-3 flex justify-end text-sm font-semibold"><DeleteAll newest={items[0].id} className="btn btn-secondary btn-sm" /></div>
-      <ul className="card divide-y divide-line overflow-hidden">
-        {items.map((i) => (
-          <li key={i.id}><NoticeRow notice={i} /></li>
-        ))}
-      </ul>
-    </>
+    <div className="card max-w-3xl overflow-hidden">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-3 border-b border-line px-3 py-3 sm:px-5">
+        <div role="group" aria-label="Show" className="-mx-1 flex min-w-0 flex-1 gap-1 overflow-x-auto px-1">
+          {[null, ...(Object.keys(FILTERS) as Filter[])].map((f) => {
+            const count = f ? items.filter((i) => FILTERS[f].includes(i.kind)).length : items.length;
+            return (
+              <button key={f ?? "All"} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}
+                className={cn("shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold transition-colors", filter === f ? "bg-ink text-white" : "text-muted hover:bg-sunken hover:text-ink")}>
+                {f ?? "All"} <span className={cn("ml-0.5 text-xs font-medium tabular-nums", filter !== f && "text-muted")}>{count}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {groups.map(([label, list]) => (
+        <section key={label} aria-label={label}>
+          <h2 className="border-b border-line bg-paper/50 px-5 py-2 font-sans text-xs font-semibold tracking-wide text-muted">{label}</h2>
+          <ul className="divide-y divide-line border-b border-line last:border-b-0">
+            {list!.map((i) => <li key={i.id}><NoticeRow notice={i} /></li>)}
+          </ul>
+        </section>
+      ))}
+      {!shown.length && <p className="px-5 py-14 text-center text-sm text-muted">Nothing here yet.</p>}
+      <div className="flex items-center justify-between gap-3 bg-paper/50 py-2 pr-3 pl-5 text-xs text-muted">
+        <p>Notifications are kept for 90 days.</p>
+        <DeleteAll newest={items[0].id} className="shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold text-muted hover:bg-danger-soft hover:text-danger" />
+      </div>
+    </div>
   );
 }

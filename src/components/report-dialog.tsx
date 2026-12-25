@@ -10,7 +10,7 @@ export function ReportDialog({ noteId, commentId }: { noteId: string; commentId?
   return (
     <Dialog
       title={commentId ? "Report comment" : "Report resource"}
-      description="Reports are reviewed by moderators and are not shown to the author."
+      description="A moderator reviews each report. The author is told it was reported, but never by whom."
       triggerClassName="btn btn-ghost btn-sm"
       triggerLabel={commentId ? "Report comment" : undefined}
       trigger={commentId ? <Flag className="size-3.5" /> : <><Flag className="size-4" />Report</>}
