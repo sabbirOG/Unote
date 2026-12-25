@@ -879,6 +879,28 @@ test("members follow each other and hear about new uploads", async ({ browser })
   await omar.setViewportSize({ width: 375, height: 720 });
   expect(await omar.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   await omar.screenshot({ path: "test-results/shots/notifications_phone.png" });
+  // On a phone the dashboard pages sit in one drop-down.
+  const pages = omar.getByRole("navigation", { name: "Dashboard" });
+  const menu = omar.getByRole("button", { name: /^Dashboard/ });
+  await expect(menu).toContainText("Notifications");
+  await expect(pages).toBeHidden();
+  await menu.click();
+  await expect(pages.getByRole("link")).toHaveCount(6);
+  await expect(pages.getByRole("link", { name: "Notifications" })).toHaveAttribute("aria-current", "page");
+  await omar.waitForTimeout(500); // the opening animation
+  await omar.screenshot({ path: "test-results/shots/dashboard_menu.png" });
+  await omar.keyboard.press("Escape");
+  await expect(pages).toBeHidden();
+  await menu.click();
+  await pages.getByRole("link", { name: "Saved" }).click();
+  await expect(omar).toHaveURL(/\/dashboard\/saved$/);
+  await expect(pages).toBeHidden();
+  await expect(menu).toContainText("Saved");
+  await omar.goBack();
+  // Every filter fits on the smallest phones, so the row never needs a scrollbar.
+  await omar.setViewportSize({ width: 320, height: 720 });
+  expect(await omar.getByRole("group", { name: "Show" }).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await omar.screenshot({ path: "test-results/shots/notifications_small.png" });
   await omar.setViewportSize({ width: 1280, height: 720 });
 
   // Followed from a note, unfollowed from the list.

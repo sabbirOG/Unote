@@ -25,7 +25,7 @@ export function NavLinks({ items }: { items: Item[] }) {
 }
 
 /** Open state that closes on navigation, Escape and outside clicks. */
-function useDisclosure() {
+export function useDisclosure() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const path = usePathname();

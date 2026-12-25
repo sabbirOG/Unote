@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell } from "lucide-react";
+import { Bell, FileText, Inbox, Megaphone, MessageCircle, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DeleteAll, NoticeRow } from "@/components/notice-row";
 import { EmptyState } from "@/components/ui";
@@ -22,6 +22,7 @@ const FILTERS = {
   News: ["announcement", "warning", "info"],
 };
 type Filter = keyof typeof FILTERS;
+const TABS = [[null, Inbox], ["Comments", MessageCircle], ["People", Users], ["Notes", FileText], ["News", Megaphone]] as const;
 
 /** Counted in hours rather than calendar days, so server and browser agree whatever the time zone. */
 function age(iso: string) {
@@ -68,18 +69,20 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
   const groups = Object.entries(Object.groupBy(shown, (i) => age(i.createdAt)));
   return (
     <div className="card max-w-3xl overflow-hidden">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-3 border-b border-line px-3 py-3 sm:px-5">
-        <div role="group" aria-label="Show" className="-mx-1 flex min-w-0 flex-1 gap-1 overflow-x-auto px-1">
-          {[null, ...(Object.keys(FILTERS) as Filter[])].map((f) => {
-            const count = f ? items.filter((i) => FILTERS[f].includes(i.kind)).length : items.length;
-            return (
-              <button key={f ?? "All"} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}
-                className={cn("shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold transition-colors", filter === f ? "bg-ink text-white" : "text-muted hover:bg-sunken hover:text-ink")}>
-                {f ?? "All"} <span className={cn("ml-0.5 text-xs font-medium tabular-nums", filter !== f && "text-muted")}>{count}</span>
-              </button>
-            );
-          })}
-        </div>
+      {/* Five equal parts that always fit: icon over word on phones, side by side where there is room. */}
+      <div role="group" aria-label="Show" className="flex border-b border-line sm:px-2">
+        {TABS.map(([f, Icon]) => {
+          const on = filter === f;
+          const count = f ? items.filter((i) => FILTERS[f].includes(i.kind)).length : 0;
+          return (
+            <button key={f ?? "All"} type="button" aria-pressed={on} onClick={() => setFilter(f)}
+              className={cn("relative flex flex-auto flex-col items-center justify-center gap-1 px-1 pt-3 pb-2.5 text-xs font-semibold transition-colors -outline-offset-4 after:absolute after:inset-x-2 after:-bottom-px after:h-[3px] after:rounded-t-full after:transition-colors sm:flex-1 sm:flex-row sm:gap-2 sm:py-4 sm:text-sm", on ? "text-ink after:bg-marker" : "text-muted hover:text-ink hover:after:bg-line")}>
+              <Icon className="size-5 shrink-0 sm:size-4" aria-hidden />
+              {f ?? "All"}
+              {count > 0 && <span className={cn("absolute top-1.5 left-1/2 ml-1 min-w-4 rounded-full px-1 text-center text-[0.625rem] leading-4 font-bold text-ink tabular-nums sm:static sm:ml-0 sm:min-w-5 sm:px-1.5 sm:text-xs sm:leading-5", on ? "bg-marker" : "bg-sunken")}>{count}</span>}
+            </button>
+          );
+        })}
       </div>
       {groups.map(([label, list]) => (
         <section key={label} aria-label={label}>
