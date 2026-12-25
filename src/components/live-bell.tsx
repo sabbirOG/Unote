@@ -2,7 +2,7 @@
 
 import { Bell } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GONE_EVENT, isGone, NOTICE_EVENT, READ_EVENT, SYNC_EVENT, type Gone, type LiveMessage, type Notice } from "@/lib/notifications";
 import { markNotificationRead, markNotificationsRead } from "@/server/actions/notifications";
@@ -19,6 +19,7 @@ export function LiveBell({ initial }: { initial: number }) {
   const [items, setItems] = useState<Notice[] | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
+  const router = useRouter();
   // Unread ids rather than a number, so a message delivered twice or out of order cannot miscount.
   const unread = useRef<Set<number> | null>(null);
   const seen = useRef(new Set<number>());
@@ -56,6 +57,7 @@ export function LiveBell({ initial }: { initial: number }) {
   }, []);
 
   const receive = useCallback((message: LiveMessage) => {
+    if (message.type === "verified") return router.refresh();
     if (message.type === "read-one") return readOne(message.id);
     if (message.type === "gone") return emit(GONE_EVENT, message.what);
     if (message.type === "read") {
@@ -74,7 +76,7 @@ export function LiveBell({ initial }: { initial: number }) {
     emit(NOTICE_EVENT, item);
     setItems((list) => list && [item, ...list].slice(0, 50));
     if (!document.hidden && location.pathname !== "/dashboard/notifications") toast(item.message);
-  }, [readUpTo, readOne]);
+  }, [readUpTo, readOne, router]);
 
   useLive("/api/notifications/ticket", receive, () => void sync());
 

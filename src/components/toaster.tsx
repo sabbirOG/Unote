@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 const NOTICES: Record<string, string> = {
   welcome: "Welcome to NotesforNotes. Your account is ready.",
   "email-verified": "Email confirmed. Thank you.",
-  "email-sent": "Address changed. A new link is on its way.",
+  "email-sent": "Address changed. A new email is on its way.",
   "signed-in": "Signed in.",
   "signed-out": "You have signed out.",
   "password-reset": "Password updated. Sign in with your new password.",

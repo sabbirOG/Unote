@@ -9,7 +9,7 @@ import { appUrl, safeNext } from "@/lib/utils";
 import { createSession, destroySession, getUser } from "../auth";
 import { hashPassword, newToken, sha256, verifyPassword } from "../crypto";
 import { mailReady, sendMail } from "../mail";
-import { sendVerification } from "../verify";
+import { remindVerification, sendVerification, VERIFY_MINUTES } from "../verify";
 import { allow, clientIp, TOO_MANY } from "../rate-limit";
 import { getSettings } from "../settings";
 import { notify } from "../notify";
@@ -50,8 +50,32 @@ export async function register(_: FormState, form: FormData): Promise<FormState>
       return user.id;
     });
   } catch (err) {
-    if (isUniqueViolation(err)) return { error: "That email or username is already taken." };
-    throw err;
+    if (!isUniqueViolation(err)) throw err;
+    // The database names only the first clash, so both are looked up.
+    const [[sameEmail], [sameName]] = await Promise.all([
+      db.select().from(users).where(eq(users.email, data.email)),
+      db.select({ id: profiles.userId }).from(profiles).where(eq(profiles.username, data.username)),
+    ]);
+    // They signed up before but never confirmed the email.
+    if (sameEmail && !sameEmail.emailVerifiedAt && sameEmail.status === "active" && mailReady()) {
+      if (await verifyPassword(data.password, sameEmail.passwordHash)) {
+        await createSession(sameEmail.id);
+        await remindVerification(sameEmail.id, data.email);
+        redirect(`/verify-email?next=${encodeURIComponent(safeNext(form.get("next")))}`);
+      }
+      // Another password: perhaps forgotten, perhaps someone else used their address. Choosing a new one from
+      // the inbox settles both, and confirming alone would leave the account open to whoever made it.
+      if (!(await allow(`verify-send:${sameEmail.id}`, 5, 3600))) return { error: TOO_MANY };
+      await sendPasswordLink(sameEmail.id, data.email, VERIFY_MINUTES, "Finish signing up for NotesforNotes",
+        "You signed up before but did not confirm your email. Choose a password to confirm it and finish.");
+      const message = `This email signed up before but was not confirmed. We sent an email to finish. It works for ${VERIFY_MINUTES} minutes.`;
+      return { error: message, fields: { email: "Check this inbox to finish signing up." } };
+    }
+    const fields = {
+      ...(sameEmail && { email: "This email already has an account. Log in instead." }),
+      ...(sameName && { username: "This username is taken. Choose another." }),
+    };
+    return { error: sameEmail && sameName ? "That email and that username are both taken." : sameEmail ? "That email is already taken." : "That username is already taken.", fields };
   }
   await createSession(userId);
   await logUser(userId, "account.register");
@@ -81,6 +105,10 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   if (user.status === "suspended") return { error: "This account has been suspended." };
   await createSession(user.id);
   await logUser(user.id, "auth.login");
+  if (!user.emailVerifiedAt) {
+    await remindVerification(user.id, user.email);
+    redirect(`/verify-email?next=${encodeURIComponent(safeNext(form.get("next")))}`);
+  }
   go(safeNext(form.get("next")), "signed-in");
   return null;
 }
@@ -90,6 +118,17 @@ export async function logout() {
   await destroySession();
   if (me) await logUser(me.id, "auth.logout");
   redirect("/?notice=signed-out");
+}
+
+/** Emails a link for choosing a password. Using it proves the address is theirs as well. */
+async function sendPasswordLink(userId: string, to: string, minutes: number, subject: string, intro: string) {
+  const token = newToken();
+  await db.delete(passwordResets).where(eq(passwordResets.userId, userId));
+  await db.insert(passwordResets).values({ tokenHash: sha256(token), userId, expiresAt: new Date(Date.now() + minutes * 60_000) });
+  await sendMail(to, subject, {
+    intro, button: "Choose a new password", url: `${appUrl()}/reset-password?token=${token}`,
+    outro: `This works for ${minutes === 60 ? "one hour" : `${minutes} minutes`}. If you did not ask for it, ignore this email. Nothing changes.`,
+  });
 }
 
 export async function requestReset(_: FormState, form: FormData): Promise<FormState> {
@@ -102,11 +141,7 @@ export async function requestReset(_: FormState, form: FormData): Promise<FormSt
   const [user] = await db.select({ id: users.id }).from(users)
     .where(and(eq(users.email, data.email), eq(users.status, "active")));
   if (user) {
-    const token = newToken();
-    await db.delete(passwordResets).where(eq(passwordResets.userId, user.id));
-    await db.insert(passwordResets).values({ tokenHash: sha256(token), userId: user.id, expiresAt: new Date(Date.now() + 3600_000) });
-    await sendMail(data.email, "Reset your NotesforNotes password",
-      `Use this link within one hour to choose a new password:\n${appUrl()}/reset-password?token=${token}`);
+    await sendPasswordLink(user.id, data.email, 60, "Reset your NotesforNotes password", "Someone asked to reset the password of your account.");
     await logUser(user.id, "password.reset_requested");
   }
   return { ok: "If that email has an account, a reset link is on its way." };

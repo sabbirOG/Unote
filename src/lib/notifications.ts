@@ -7,6 +7,7 @@ export const isGone = (id: number, what: Gone) => ("id" in what ? id === what.id
 export type LiveMessage = { type: "new"; item: Notice } | { type: "read"; upTo: number }
   | { type: "read-one"; id: number }
   | { type: "gone"; what: Gone }
+  | { type: "verified" }
   | { type: "thread" };
 /** Window events that keep the bell and the list in step within one page. */
 export const NOTICE_EVENT = "notes:notification";

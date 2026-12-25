@@ -1,6 +1,7 @@
 "use server";
 
 import { and, eq, gt, isNull } from "drizzle-orm";
+import { after } from "next/server";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import type { FormState } from "@/lib/constants";
@@ -8,6 +9,7 @@ import { logUser } from "../activity";
 import { getUser } from "../auth";
 import { sha256 } from "../crypto";
 import { allow, clientIp, TOO_MANY } from "../rate-limit";
+import { publish } from "../realtime";
 import { sendVerification } from "../verify";
 import { go, isUniqueViolation } from "./shared";
 
@@ -26,6 +28,8 @@ export async function confirmEmail(_: FormState, form: FormData): Promise<FormSt
   });
   if (!done) return { error: "This link is invalid or has expired. Log in to get a new one." };
   await logUser(done, "email.verified");
+  // Tabs still waiting, on any device, move on by themselves.
+  after(() => publish(done, { type: "verified" }));
   go((await getUser())?.id === done ? "/dashboard" : "/login", "email-verified");
   return null;
 }
@@ -36,7 +40,7 @@ export async function resendVerification(): Promise<FormState> {
   if (me.verified) return { ok: "Your email is already confirmed." };
   if (!(await allow(`verify-send:${me.id}`, 5, 3600))) return { error: TOO_MANY };
   await sendVerification(me.id, me.email);
-  return { ok: "A new link is on its way. Check spam too." };
+  return { ok: "A new email is on its way. Check spam too." };
 }
 
 /** Corrects a mistyped address. Only possible until one has been confirmed. */

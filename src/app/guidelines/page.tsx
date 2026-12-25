@@ -68,7 +68,7 @@ const sections: PolicySection[] = [
     <ul>
       <li>Rate the resource, not the person.</li>
       <li>Review only what you have opened and read.</li>
-      <li>Do not ask friends for good ratings, trade them, or use a second account to vote.</li>
+      <li>Do not ask friends for good ratings, trade them, or vote more than once. Each device has one vote.</li>
       <li>Stay on the topic of the resource. Do not advertise in comments.</li>
     </ul>
   </> },
@@ -93,7 +93,7 @@ const sections: PolicySection[] = [
     </ul>
   </> },
   { id: "report", title: "How to report a problem", body: <>
-    <p>Log in and press Report on the resource or comment, choose a reason and add details. The author is not told who reported it. For a notebook, a Unote page or a profile, contact us and include its address.</p>
+    <p>Press Report on the resource or comment, choose a reason and add details. The author is not told who reported it. For a notebook, a Unote page or a profile, contact us and include its address.</p>
     <p>Report things because they break these guidelines, not because you disagree with them. Please do not argue with or go after the person yourself.</p>
   </> },
   { id: "enforcement", title: "What happens when rules are broken", body: <>

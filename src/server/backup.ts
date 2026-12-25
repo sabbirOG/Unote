@@ -6,10 +6,10 @@ import { storage } from "./storage";
 /** Every table worth keeping, parents before children. Sessions, reset links and rate limits are left out. */
 export const BACKUP_TABLES = [
   "users", "universities", "departments", "university_departments", "subjects", "courses", "categories", "profiles", "follows",
-  "notes", "likes", "bookmarks", "downloads", "reviews", "comments", "comment_votes", "reports", "admin_activities", "user_activities",
+  "notes", "likes", "bookmarks", "downloads", "reviews", "comments", "comment_votes", "guest_votes", "reports", "admin_activities", "user_activities",
   "settings", "pads", "notebooks", "notifications",
 ];
-const SERIAL = ["universities", "departments", "subjects", "courses", "categories", "downloads", "reviews", "comments", "reports", "admin_activities", "user_activities", "notifications"];
+const SERIAL = ["guest_votes", "universities", "departments", "subjects", "courses", "categories", "downloads", "reviews", "comments", "reports", "admin_activities", "user_activities", "notifications"];
 export const BACKUP_DAYS = 30;
 
 type Runner = Pick<typeof db, "execute">;

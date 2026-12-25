@@ -1,3 +1,5 @@
+import { unionAll } from "drizzle-orm/pg-core";
+import { deviceHash } from "@/server/device";
 import { and, desc, eq, ne, or, sql } from "drizzle-orm";
 import { Download, Eye, FileText, Pencil, Trash2 } from "lucide-react";
 import type { Metadata } from "next";
@@ -31,7 +33,7 @@ import { canView, getNoteBySlug, selectCards } from "@/server/queries";
 import { getSettings } from "@/server/settings";
 import { storage } from "@/server/storage";
 
-const { notes, reviews, comments, commentVotes, profiles, likes, bookmarks } = schema;
+const { notes, reviews, comments, commentVotes, guestVotes, profiles, likes, bookmarks } = schema;
 type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -93,13 +95,26 @@ export default async function NotePage({ params }: Props) {
   ];
 
   const [people, followed] = await Promise.all([withUsernames(note.people), followingIds(user?.id)]);
-  const tallies = new Map((await db.select({
-    id: commentVotes.commentId,
-    up: sql<number>`(count(*) filter (where ${commentVotes.value} = 1))::int`,
-    down: sql<number>`(count(*) filter (where ${commentVotes.value} = -1))::int`,
-    mine: user ? sql<number>`coalesce(max(${commentVotes.value}) filter (where ${commentVotes.userId} = ${user.id}), 0)::int` : sql<number>`0`,
-  }).from(commentVotes).innerJoin(comments, eq(comments.id, commentVotes.commentId))
-    .where(eq(comments.noteId, note.id)).groupBy(commentVotes.commentId)).map((t) => [t.id, t]));
+  // Members' and visitors' votes together. Without a vote of their own, people see this device's.
+  const [cast, device] = await Promise.all([
+    unionAll(
+      db.select({ id: commentVotes.commentId, value: commentVotes.value, userId: sql<string | null>`${commentVotes.userId}::text`.as("voter") })
+        .from(commentVotes).innerJoin(comments, eq(comments.id, commentVotes.commentId)).where(eq(comments.noteId, note.id)),
+      db.select({ id: sql<number>`${guestVotes.commentId}`.as("comment_id"), value: guestVotes.value, userId: sql<string | null>`null::text`.as("voter") })
+        .from(guestVotes).innerJoin(comments, eq(comments.id, guestVotes.commentId)).where(eq(comments.noteId, note.id)),
+    ),
+    deviceHash(),
+  ]);
+  const guestVoted = device ? await db.select({ noteId: guestVotes.noteId, commentId: guestVotes.commentId, value: guestVotes.value }).from(guestVotes)
+    .leftJoin(comments, eq(comments.id, guestVotes.commentId)).where(and(eq(guestVotes.device, device), or(eq(guestVotes.noteId, note.id), eq(comments.noteId, note.id)))) : [];
+  const tallies = new Map(commentList.map((c) => {
+    const votes = cast.filter((t) => t.id === c.id);
+    const own = user && votes.find((t) => t.userId === user.id);
+    return [c.id, {
+      up: votes.filter((t) => t.value === 1).length, down: votes.filter((t) => t.value === -1).length,
+      mine: own ? own.value : guestVoted.find((g) => g.commentId === c.id)?.value ?? 0,
+    }];
+  }));
 
   // Newest comments first, each with its replies in the order they were written.
   const listed = new Set(commentList.map((c) => c.id));
@@ -111,9 +126,9 @@ export default async function NotePage({ params }: Props) {
       <div className="min-w-0 flex-1">
         <p className="text-sm"><Link href={`/u/${c.username}`} className="font-semibold">{c.name}</Link> <span className="text-muted">· {formatDate(c.createdAt)}{c.editedAt && " · edited"}</span></p>
         <CommentBody noteId={note.id} id={c.id} name={c.name} body={c.body} canReply={Boolean(user)} canEdit={c.userId === user?.id && canStillEdit(c.createdAt)}
-          votes={<Votes target="comment" id={c.id} tally={tallies.get(c.id) ?? { up: 0, down: 0, mine: 0 }} slug={note.slug} signedIn={Boolean(user)} />} />
+          votes={<Votes target="comment" id={c.id} tally={tallies.get(c.id) ?? { up: 0, down: 0, mine: 0 }} />} />
       </div>
-      {user && c.userId !== user.id && <ReportDialog noteId={note.id} commentId={c.id} />}
+      {c.userId !== user?.id && <ReportDialog noteId={note.id} commentId={c.id} />}
       {(c.userId === user?.id || user?.role === "admin") && (
         <ConfirmAction action={deleteComment} fields={{ id: c.id }} trigger={<Trash2 className="size-3.5" />} triggerLabel="Delete comment"
           triggerClassName="btn btn-ghost btn-sm" title="Delete comment?" description="Replies to it are removed too. This cannot be undone." confirmLabel="Delete" />
@@ -151,7 +166,7 @@ export default async function NotePage({ params }: Props) {
           ? <Link className="btn btn-primary" href={`/login?next=/notes/${note.slug}`}><Download className="size-4" />Log in to download</Link>
           : <a className="btn btn-primary" href={`${fileUrl}?download=1`} download><Download className="size-4" />Download</a>}
         {approved
-          ? <Reactions noteId={note.id} slug={note.slug} saved={saved.length > 0} votes={{ up: note.likeCount, down: note.downCount, mine: liked[0]?.value ?? 0 }} signedIn={Boolean(user)} />
+          ? <Reactions noteId={note.id} slug={note.slug} saved={saved.length > 0} votes={{ up: note.likeCount, down: note.downCount, mine: liked[0]?.value ?? guestVoted.find((g) => g.noteId)?.value ?? 0 }} signedIn={Boolean(user)} />
           : <ShareButton />}
         {approved && <QrButton />}
         <div className="ml-auto flex gap-2">
@@ -162,7 +177,7 @@ export default async function NotePage({ params }: Props) {
                 title="Delete this resource?" description="The file, its reviews and comments are removed permanently." confirmLabel="Delete permanently" />
             </>
           )}
-          {approved && user && !isOwner && <ReportDialog noteId={note.id} />}
+          {approved && !isOwner && <ReportDialog noteId={note.id} />}
         </div>
       </div>
 

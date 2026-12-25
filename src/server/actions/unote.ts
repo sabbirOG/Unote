@@ -114,8 +114,10 @@ export async function requestPinReset(_: FormState, form: FormData): Promise<For
     const token = newToken();
     await db.delete(pinResets).where(eq(pinResets.slug, slug));
     await db.insert(pinResets).values({ tokenHash: sha256(token), slug, userId: page.userId, expiresAt: new Date(Date.now() + 3600_000) });
-    await sendMail(email.data, "Reset your Unote PIN",
-      `Use this link within one hour to choose a new PIN for your Unote page “${slug}”:\n${appUrl()}/reset-pin?token=${token}\n\nIf you did not ask for this, ignore this email. Your PIN stays the same.`);
+    await sendMail(email.data, "Reset your Unote PIN", {
+      intro: `Someone asked to reset the PIN of your Unote page “${slug}”.`, button: "Choose a new PIN",
+      url: `${appUrl()}/reset-pin?token=${token}`, outro: "This works for one hour. If you did not ask for it, ignore this email. Your PIN stays the same.",
+    });
     await logUser(page.userId, "unote.pin_reset_requested", slug);
   }
   return { ok: "If that page belongs to that account, a reset link is on its way." };

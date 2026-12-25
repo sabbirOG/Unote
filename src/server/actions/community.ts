@@ -9,13 +9,14 @@ import { REPORT_REASONS, type FormState } from "@/lib/constants";
 import { logUser } from "../activity";
 import { getUser } from "../auth";
 import { canStillEdit, EDIT_DAYS } from "@/lib/utils";
-import { UNVERIFIED, UNVERIFIED_STATE } from "../verify";
+import { claimDevice } from "../device";
+import { UNVERIFIED_STATE } from "../verify";
 import { notify, notifyOnce } from "../notify";
 import { publish } from "../realtime";
-import { allow, TOO_MANY } from "../rate-limit";
-import { parse } from "./shared";
+import { allow, clientIp, TOO_MANY } from "../rate-limit";
+import { isUniqueViolation, parse } from "./shared";
 
-const { notes, likes, bookmarks, reviews, comments, commentVotes, reports } = schema;
+const { notes, likes, bookmarks, reviews, comments, commentVotes, guestVotes, reports } = schema;
 const SIGN_IN: FormState = { error: "Sign in to do that." };
 /** Tells everyone reading the note that its discussion changed. */
 const changed = (noteId: string) => after(() => publish(noteId, { type: "thread" }));
@@ -40,41 +41,67 @@ export async function toggleBookmark(noteId: string, on: boolean) {
   return { ok: true };
 }
 
-/** 1 is up, -1 is down, 0 takes the vote back. Only upvotes are announced, and each once a day at most. */
+const ALREADY_VOTED = "This device has already voted on this.";
+
+/**
+ * 1 is up, -1 is down, 0 takes the vote back. No account is needed, but each device has one vote on each
+ * thing, whoever is using it. Only upvotes are announced, and each once a day at most.
+ */
 export async function vote(target: "note" | "comment", id: string, value: number) {
-  const user = await getUser();
-  if (!user) return { error: "Sign in to do that." };
-  if (!user.verified) return { error: UNVERIFIED };
   if (![-1, 0, 1].includes(value)) return { error: "That vote was not understood." };
+  const [user, ip] = await Promise.all([getUser(), clientIp()]);
   const [comment] = target === "comment" ? await db.select().from(comments).where(eq(comments.id, Number(id) || 0)) : [];
   if (target === "comment" && !comment) return { error: "That comment was removed." };
   const note = await approvedNote(comment ? comment.noteId : id);
   if (!note) return { error: "This resource is not available." };
-  if (!(await allow(`react:${user.id}`, 120, 600))) return { error: TOO_MANY };
+  if (!(await allow(user ? `react:${user.id}` : `react-ip:${ip}`, user ? 120 : 300, 600))) return { error: TOO_MANY };
 
-  if (comment) {
-    if (value) {
-      await db.insert(commentVotes).values({ userId: user.id, commentId: comment.id, value })
-        .onConflictDoUpdate({ target: [commentVotes.userId, commentVotes.commentId], set: { value } });
-    } else await db.delete(commentVotes).where(and(eq(commentVotes.userId, user.id), eq(commentVotes.commentId, comment.id)));
-    changed(note.id);
-  } else {
-    if (value) {
-      await db.insert(likes).values({ userId: user.id, noteId: note.id, value })
-        .onConflictDoUpdate({ target: [likes.userId, likes.noteId], set: { value } });
-    } else await db.delete(likes).where(and(eq(likes.userId, user.id), eq(likes.noteId, note.id)));
+  const device = await claimDevice();
+  const table = comment ? commentVotes : likes;
+  const same = comment ? eq(commentVotes.commentId, comment.id) : eq(likes.noteId, note.id);
+  const guest = and(eq(guestVotes.device, device), comment ? eq(guestVotes.commentId, comment.id) : eq(guestVotes.noteId, note.id));
+  // Someone else's account, or this person's before logging out, may have used this device's vote.
+  const [used] = await db.select({ userId: table.userId }).from(table).where(and(same, eq(table.device, device)));
+  if (used && used.userId !== user?.id) return { error: user ? ALREADY_VOTED : `${ALREADY_VOTED} Log in to change that vote.` };
+
+  try {
+    if (user) {
+      // A vote made here before logging in becomes the account's.
+      await db.delete(guestVotes).where(guest);
+      if (!value) await db.delete(table).where(and(eq(table.userId, user.id), same));
+      else if (comment) {
+        await db.insert(commentVotes).values({ userId: user.id, commentId: comment.id, value, device })
+          .onConflictDoUpdate({ target: [commentVotes.userId, commentVotes.commentId], set: { value } });
+      } else {
+        await db.insert(likes).values({ userId: user.id, noteId: note.id, value, device })
+          .onConflictDoUpdate({ target: [likes.userId, likes.noteId], set: { value } });
+      }
+    } else if (!value) await db.delete(guestVotes).where(guest);
+    else {
+      const [changedVote] = await db.update(guestVotes).set({ value }).where(guest).returning({ id: guestVotes.id });
+      if (!changedVote) {
+        // Clearing cookies makes a device look new, so one network can only add so many. A campus shares one.
+        if (!(await allow(`vote-new:${ip}:${comment?.id ?? note.id}`, 30, 86_400))) return { error: "Too many votes from this network today. Log in to vote." };
+        await db.insert(guestVotes).values({ device, value, ...(comment ? { commentId: comment.id } : { noteId: note.id }) });
+      }
+    }
+  } catch (err) {
+    if (isUniqueViolation(err)) return { error: ALREADY_VOTED };
+    throw err;
+  }
+
+  if (comment) changed(note.id);
+  else {
     // Recount rather than increment so the counters can never drift.
-    await db.update(notes).set({
-      likeCount: sql`(select count(*) from ${likes} where ${likes.noteId} = ${note.id} and ${likes.value} = 1)`,
-      downCount: sql`(select count(*) from ${likes} where ${likes.noteId} = ${note.id} and ${likes.value} = -1)`,
-    }).where(eq(notes.id, note.id));
+    const count = (v: number) => sql`(select count(*) from ${likes} where ${likes.noteId} = ${note.id} and ${likes.value} = ${v}) + (select count(*) from ${guestVotes} where ${guestVotes.noteId} = ${note.id} and ${guestVotes.value} = ${v})`;
+    await db.update(notes).set({ likeCount: count(1), downCount: count(-1) }).where(eq(notes.id, note.id));
   }
 
   const owner = comment ? comment.userId : note.ownerId;
-  if (value === 1 && owner !== user.id) {
-    const message = `${user.displayName} upvoted your ${comment ? "comment on" : "upload"} “${note.title}”.`;
+  if (value === 1 && owner !== user?.id) {
+    const message = `${user?.displayName ?? "Someone"} upvoted your ${comment ? "comment on" : "upload"} “${note.title}”.`;
     const link = `/notes/${note.slug}${comment ? "#comments" : ""}`;
-    await notifyOnce(owner, message, link, { kind: "upvote", actor: user.displayName }, 1);
+    await notifyOnce(owner, message, link, { kind: "upvote", actor: user?.displayName ?? "" }, 1);
   }
   revalidatePath(`/notes/${note.slug}`);
   return { ok: true };
@@ -192,8 +219,6 @@ export async function deleteComment(_: FormState, form: FormData): Promise<FormS
 
 export async function reportContent(_: FormState, form: FormData): Promise<FormState> {
   const user = await getUser();
-  if (!user) return SIGN_IN;
-  if (!user.verified) return UNVERIFIED_STATE;
   const { data, error } = parse(z.object({
     noteId: z.uuid(),
     commentId: z.preprocess((v) => (v ? Number(v) : null), z.number().int().positive().nullable()),
@@ -207,8 +232,10 @@ export async function reportContent(_: FormState, form: FormData): Promise<FormS
     const [comment] = await db.select({ noteId: comments.noteId }).from(comments).where(eq(comments.id, data.commentId));
     if (comment?.noteId !== note.id) return { error: "That comment no longer exists." };
   }
-  if (!(await allow(`report:${user.id}`, 10, 3600))) return { error: TOO_MANY };
-  await db.insert(reports).values({ ...data, reporterId: user.id });
-  await logUser(user.id, "report.send", note.title);
+  if (!(await allow(`report:${user?.id ?? (await clientIp())}`, 10, 3600))) return { error: TOO_MANY };
+  // Without an account, one report from each device about each thing.
+  if (!user && !(await allow(`report-device:${await claimDevice()}:${data.commentId ?? note.id}`, 1, 30 * 86_400))) return { error: "You have already reported this. A moderator will review it." };
+  await db.insert(reports).values({ ...data, reporterId: user?.id ?? null });
+  if (user) await logUser(user.id, "report.send", note.title);
   return { ok: "Thank you. A moderator will review your report." };
 }

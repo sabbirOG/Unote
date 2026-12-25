@@ -105,7 +105,23 @@ test("registration validates, signs up, and protects pages", async ({ browser })
 
   await page.getByLabel("Password").fill(student.password);
   await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "Create account" }).click();
+  // Says exactly what is taken, on the field itself.
+  const attempt = async (email: string, username: string) => {
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Username").fill(username);
+    await page.getByRole("button", { name: "Create account" }).click();
+  };
+  await attempt("maya@unote.test", "test_student");
+  await expect(page.getByText("That email is already taken.")).toBeVisible();
+  await expect(page.getByLabel("Email")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("Username")).toHaveAttribute("aria-invalid", "false");
+  await attempt(student.email, "maya_sample");
+  await expect(page.getByText("That username is already taken.")).toBeVisible();
+  await expect(page.getByLabel("Username")).toHaveAttribute("aria-invalid", "true");
+  await page.screenshot({ path: "test-results/shots/username_taken.png" });
+  await attempt("maya@unote.test", "maya_sample");
+  await expect(page.getByText("That email and that username are both taken.")).toBeVisible();
+  await attempt(student.email, "test_student");
   await expect(page).toHaveURL(/verify-email/);
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
   await page.screenshot({ path: "test-results/shots/verify_email.png" });
@@ -116,18 +132,44 @@ test("registration validates, signs up, and protects pages", async ({ browser })
   const origin = new URL(page.url()).origin;
   expect((await page.request.post("/api/uploads", { headers: { origin }, data: { name: "a.pdf", size: 10 } })).status()).toBe(403);
   await page.goto("/u/maya_sample");
-  await expect(page.getByText("Confirm your email to upload, comment and vote.")).toBeVisible();
+  await expect(page.getByText("Confirm your email to upload, comment and follow.")).toBeVisible();
   await page.getByRole("button", { name: "Follow Maya Sample" }).click();
   await expect(page.getByText("Confirm your email first.")).toBeVisible();
+
+  // Coming back unconfirmed: the same password leads to the same page, another one to an email that settles whose it is.
+  const later = await session(browser);
+  const again = async (password: string) => {
+    await later.goto("/register");
+    await later.getByLabel("Full name").fill("Test Student");
+    await later.getByLabel("Username").fill("another_name");
+    await later.getByLabel("Email").fill(student.email);
+    await later.getByRole("combobox", { name: "University" }).fill("UIU");
+    await later.getByRole("option", { name: "United International University" }).click();
+    await later.getByLabel("Password").fill(password);
+    await later.getByRole("checkbox").check();
+    await later.getByRole("button", { name: "Create account" }).click();
+  };
+  await again("Someone-else-7");
+  await expect(later.getByText("signed up before but was not confirmed")).toBeVisible();
+  expect(readFileSync(".data/e2e/outbox.log", "utf8")).toContain("Finish signing up for NotesforNotes");
+  await again(student.password);
+  await expect(later.getByRole("heading", { name: "Check your email" })).toBeVisible();
+  // So does logging in.
+  const back = await session(browser);
+  await back.goto("/login");
+  await back.getByLabel("Email").fill(student.email);
+  await back.getByLabel("Password").fill(student.password);
+  await back.getByRole("button", { name: "Log in" }).click();
+  await expect(back.getByRole("heading", { name: "Check your email" })).toBeVisible();
 
   // A mistyped address can be corrected, though not to someone else's, and only the newest link works.
   await page.goto("/verify-email");
   await page.getByText("Wrong email address?").click();
   await page.getByLabel("Correct email").fill("maya@unote.test");
-  await page.getByRole("button", { name: "Change it and send a link" }).click();
+  await page.getByRole("button", { name: "Change it and send again" }).click();
   await expect(page.getByText("already has an account")).toBeVisible();
-  await page.getByRole("button", { name: "Send the link again" }).click();
-  await expect(page.getByText("A new link is on its way")).toBeVisible();
+  await page.getByRole("button", { name: "Send the email again" }).click();
+  await expect(page.getByText("A new email is on its way")).toBeVisible();
   const links = () => readFileSync(".data/e2e/outbox.log", "utf8").match(/http\S+verify-email\?token=\S+/g) ?? [];
   await expect.poll(() => links().length).toBe(2);
   const phone = await session(browser);
@@ -137,7 +179,8 @@ test("registration validates, signs up, and protects pages", async ({ browser })
   await phone.goto(links()[1]!);
   await phone.getByRole("button", { name: "Confirm my email" }).click();
   await expect(phone).toHaveURL(/\/login/);
-  await page.goto("/dashboard");
+  // The tab that was waiting goes on without being touched.
+  await expect(page).toHaveURL(/\/dashboard/, { timeout: 10_000 });
   await expect(page.getByRole("heading", { name: "Hello, Test" })).toBeVisible();
   await expect(page.getByText("Confirm your email to upload")).toHaveCount(0);
 
@@ -161,7 +204,7 @@ test("forgot password sends a single-use link", async ({ browser }) => {
   await page.getByLabel("Email").fill(student.email);
   await page.getByRole("button", { name: "Send reset link" }).click();
   await expect(page.getByText("a reset link is on its way")).toBeVisible();
-  const link = readFileSync(".data/e2e/outbox.log", "utf8").match(/http\S+reset-password\?token=\S+/)![0];
+  const link = readFileSync(".data/e2e/outbox.log", "utf8").match(/http\S+reset-password\?token=\S+/g)!.at(-1)!;
 
   await page.goto(link);
   await page.getByLabel("New password").fill(student.next);
@@ -1618,6 +1661,73 @@ test("a member's username is their own Unote page, with a PIN they can reset by 
   await expect(visitor.getByLabel("Page text")).toHaveValue("Omar's plan");
   await omar.goto("/dashboard/notifications");
   await expect(omar.getByRole("link", { name: /PIN of your Unote page “omar_sample” was reset/ })).toBeVisible();
+});
+
+test("visitors vote once per device and can report, but need an account to publish", { tag: "@apart" }, async ({ browser }) => {
+  const visitor = await session(browser);
+  await visitor.goto("/notes?q=CPU+scheduling");
+  const href = (await visitor.locator("article h3 a").first().getAttribute("href"))!;
+  const votes = (page: Page) => page.getByRole("group", { name: "Votes on this resource" });
+  const press = (page: Page, name: RegExp) => votes(page).getByRole("button", { name }).click();
+  const shows = async (page: Page, up: number, down: number) => {
+    await expect(votes(page).getByRole("button", { name: `Upvote, ${up}` })).toBeEnabled();
+    await expect(votes(page).getByRole("button", { name: `Downvote, ${down}` })).toBeEnabled();
+  };
+  await visitor.goto(href);
+  await press(visitor, /^Upvote/);
+  await shows(visitor, 1, 0);
+  await visitor.reload();
+  await expect(votes(visitor).getByRole("button", { name: "Upvote, 1" })).toHaveAttribute("aria-pressed", "true");
+  await press(visitor, /^Downvote/); // changes the vote, does not add one
+  await shows(visitor, 0, 1);
+  await press(visitor, /^Upvote/);
+  await shows(visitor, 1, 0);
+
+  const second = await session(browser);
+  await second.goto(href);
+  await press(second, /^Upvote/);
+  await shows(second, 2, 0);
+
+  // Logging in on a device that has voted moves the vote to the account, and logging out frees nothing.
+  const login = async (email: string) => {
+    await second.goto("/login");
+    await second.getByLabel("Email").fill(email);
+    await second.getByLabel("Password").fill(demoPassword);
+    await second.getByRole("button", { name: "Log in" }).click();
+    await second.waitForURL(/dashboard/);
+    await second.goto(href);
+  };
+  const logout = async () => {
+    await second.getByRole("button", { name: "Account menu" }).click();
+    await second.getByRole("button", { name: "Log out" }).click();
+    await second.waitForURL(/\/($|\?)/);
+    await second.goto(href);
+  };
+  await login("maya@unote.test");
+  await press(second, /^Downvote/);
+  await shows(second, 1, 1);
+  await logout();
+  await press(second, /^Upvote/);
+  await expect(second.getByText("This device has already voted on this. Log in to change that vote.")).toBeVisible();
+  await second.reload();
+  await shows(second, 1, 1);
+
+  await visitor.getByRole("button", { name: "Report", exact: true }).click();
+  const report = async () => {
+    await visitor.getByLabel("Reason").selectOption({ index: 1 });
+    await visitor.getByRole("button", { name: "Send report" }).click();
+  };
+  await report();
+  await expect(visitor.getByText("A moderator will review your report")).toBeVisible();
+  await report();
+  await expect(visitor.getByText("You have already reported this")).toBeVisible();
+  const admin = await session(browser, "admin@unote.test");
+  await admin.goto("/admin/reports");
+  await expect(admin.getByRole("listitem").filter({ hasText: "CPU scheduling algorithms compared" }).getByText("by a visitor without an account")).toBeVisible();
+  await admin.screenshot({ path: "test-results/shots/guest_report.png" });
+
+  await visitor.goto("/notebook/new");
+  await expect(visitor.getByRole("link", { name: "Log in to publish" })).toBeVisible();
 });
 
 test("no console errors or warnings were seen", () => {

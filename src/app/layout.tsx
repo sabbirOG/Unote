@@ -35,7 +35,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <body className="flex min-h-dvh flex-col">
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-ink focus:px-3 focus:py-2 focus:text-white">Skip to content</a>
         {announcement && <p className="bg-ink px-4 py-2 text-center text-sm text-white">{announcement}</p>}
-        {me && !me.verified && <p className="bg-marker px-4 py-2 text-center text-sm text-ink">Confirm your email to upload, comment and vote. <Link href="/verify-email" className="font-bold underline">Confirm now</Link></p>}
+        {me && !me.verified && <p className="bg-marker px-4 py-2 text-center text-sm text-ink">Confirm your email to upload, comment and follow. <Link href="/verify-email" className="font-bold underline">Confirm now</Link></p>}
         <Header />
         <main id="main" className="flex-1">{children}</main>
         <Footer />

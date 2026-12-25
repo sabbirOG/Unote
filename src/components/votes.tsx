@@ -1,7 +1,6 @@
 "use client";
 
 import { ArrowBigDown, ArrowBigUp } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useOptimistic, useTransition } from "react";
 import { cn } from "@/lib/utils";
 import { vote } from "@/server/actions/community";
@@ -10,15 +9,13 @@ import { toast } from "./toaster";
 export type Tally = { up: number; down: number; mine: number };
 
 /** Up and down arrows for a note or a comment. Pressing the chosen one again takes the vote back. */
-export function Votes({ target, id, tally, signedIn, slug, large }: {
-  target: "note" | "comment"; id: string | number; tally: Tally; signedIn: boolean; slug: string; large?: boolean;
+export function Votes({ target, id, tally, large }: {
+  target: "note" | "comment"; id: string | number; tally: Tally; large?: boolean;
 }) {
   const [state, setState] = useOptimistic(tally);
   const [pending, start] = useTransition();
-  const router = useRouter();
 
   function press(value: 1 | -1) {
-    if (!signedIn) return router.push(`/login?next=/notes/${slug}`);
     const mine = state.mine === value ? 0 : value;
     start(async () => {
       setState({ mine, up: state.up - Number(state.mine === 1) + Number(mine === 1), down: state.down - Number(state.mine === -1) + Number(mine === -1) });

@@ -31,7 +31,7 @@ export default async function AdminReports() {
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge status={report.status} />
                   <strong className="text-sm">{REPORT_REASONS[report.reason as keyof typeof REPORT_REASONS] ?? report.reason}</strong>
-                  <span className="text-sm text-muted">by {reporter ?? "a removed user"} · {formatDate(report.createdAt)}</span>
+                  <span className="text-sm text-muted">by {reporter ?? "a visitor without an account"} · {formatDate(report.createdAt)}</span>
                 </div>
                 <p className="text-sm">{report.commentId ? "Comment on " : "Resource: "}<Link href={`/notes/${slug}`} className="link">{title}</Link></p>
                 {comment && <blockquote className="border-l-2 border-line pl-3 text-sm text-muted">{comment}</blockquote>}

@@ -162,8 +162,8 @@ export const follows = pgTable("follows", {
 }, (t) => [primaryKey({ columns: [t.followerId, t.followingId] }), index("follows_following_idx").on(t.followingId)]);
 
 // A member's vote on a note: 1 up, -1 down.
-export const likes = pgTable("likes", { userId: userId(), noteId: noteId(), value: integer("value").notNull().default(1), createdAt: createdAt() },
-  (t) => [primaryKey({ columns: [t.userId, t.noteId] }), index("likes_note_idx").on(t.noteId)]);
+export const likes = pgTable("likes", { userId: userId(), noteId: noteId(), value: integer("value").notNull().default(1), device: text("device"), createdAt: createdAt() },
+  (t) => [primaryKey({ columns: [t.userId, t.noteId] }), index("likes_note_idx").on(t.noteId), uniqueIndex("likes_device_uq").on(t.device, t.noteId)]);
 
 export const bookmarks = pgTable("bookmarks", { userId: userId(), noteId: noteId(), createdAt: createdAt() },
   (t) => [primaryKey({ columns: [t.userId, t.noteId] }), index("bookmarks_note_idx").on(t.noteId)]);
@@ -203,7 +203,17 @@ export const commentVotes = pgTable("comment_votes", {
   userId: userId(),
   commentId: integer("comment_id").notNull().references(() => comments.id, { onDelete: "cascade" }),
   value: integer("value").notNull(),
-}, (t) => [primaryKey({ columns: [t.userId, t.commentId] }), index("comment_votes_comment_idx").on(t.commentId)]);
+  device: text("device"),
+}, (t) => [primaryKey({ columns: [t.userId, t.commentId] }), index("comment_votes_comment_idx").on(t.commentId), uniqueIndex("comment_votes_device_uq").on(t.device, t.commentId)]);
+
+/** Votes by visitors without an account, one for each device. Exactly one of the two targets is set. */
+export const guestVotes = pgTable("guest_votes", {
+  id: serial("id").primaryKey(),
+  device: text("device").notNull(),
+  noteId: uuid("note_id").references(() => notes.id, { onDelete: "cascade" }),
+  commentId: integer("comment_id").references(() => comments.id, { onDelete: "cascade" }),
+  value: integer("value").notNull(),
+}, (t) => [uniqueIndex("guest_votes_note_uq").on(t.noteId, t.device), uniqueIndex("guest_votes_comment_uq").on(t.commentId, t.device)]);
 
 export const reports = pgTable("reports", {
   id: serial("id").primaryKey(),
